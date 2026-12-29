@@ -1,6 +1,15 @@
 secrets.js
 ==========
 
+> **The 1.x line is deprecated. Please upgrade to the current release.**
+>
+> Version 1.2.0 is the last planned 1.x release. It exists so that applications which cannot upgrade yet still get the security fixes. From here on the 1.x line gets fixes for serious security problems only: no new features and no other bug fixes.
+>
+> The current release is the 2.x line: `npm install secrets.js-grempe@latest`
+>
+> Most applications need no code changes. 2.x has the same functions, the same arguments and the same share format, and shares made with either line can be combined with the other. [Upgrading to 2.x](#upgrading-to-2x) lists the few differences.
+
+- [Upgrading to 2.x](#upgrading-to-2x)
 - [What is it?](#what-is-it)
 - [Examples](#examples)
 - [Installation and usage](#installation-and-usage)
@@ -11,6 +20,26 @@ secrets.js
 - [Development and Testing](#development-and-testing)
 - [Changelog](#changelog)
 - [Possible future enhancements](#possible-future-enhancements)
+
+## Upgrading to 2.x
+
+The 1.x line is deprecated, and the [2.x line](https://github.com/grempe/secrets.js) is the current release. To upgrade:
+
+	npm install secrets.js-grempe@latest
+
+What stays the same:
+
+* The ten public functions, their arguments and what they return.
+* The share format. Shares made with 1.x can be combined with 2.x, and shares made with 2.x can be combined with 1.x.
+* The file names `secrets.js` and `secrets.min.js`, and the three ways to load them: `require()`, an AMD loader (2.1.0 or later), or a `<script>` tag that defines the global `secrets`.
+
+What is different in 2.x:
+
+* The SJCL fallback random number generator is gone. `"browserSJCLRandom"` is no longer accepted by `secrets.init()` or `secrets.setRNG()`, and a browser must provide `crypto.getRandomValues()`. Every current browser does.
+* Bower is no longer supported. Install from npm.
+* TypeScript type declarations are included.
+
+If something stops you from upgrading, please [open an issue](https://github.com/grempe/secrets.js/issues) and say what it is.
 
 ## What is it?
 secrets.js is an implementation of [Shamir's threshold secret sharing scheme](http://en.wikipedia.org/wiki/Shamir's_Secret_Sharing) in JavaScript, for Node.js and browsers with both Global variable and AMD module loading support.
@@ -97,7 +126,7 @@ To use it in the browser with the global 'secrets' defined, include *secrets.js*
 
 You can also use it in the browser with an AMD module loading tool like [require.js](http://www.requirejs.org/). See the AMD loading example in the `examples` dir.
 
-From version 1.2.0 the library also loads where there is no `window` object, such as a web worker or a service worker. It uses `crypto.getRandomValues()` from the global scope there. Whatever the environment, the library throws when it is loaded if it cannot find a working random source. It never falls back to `Math.random()`.
+From version 1.2.0 the library also loads where there is no `window` object, such as a web worker or a service worker, when it is loaded with `importScripts()` or through a bundler. It uses `crypto.getRandomValues()` from the global scope there. The file is not an ES module and cannot be loaded with a native `import`. Whatever the environment, the library throws when it is loaded if it cannot find a working random source. It never falls back to `Math.random()`.
 
 ## API
 
@@ -205,14 +234,6 @@ You can extract these attributes from a share in your possession with the `secre
 ## Note on Security
 Shamir's secret sharing scheme is "information-theoretically secure" and "perfectly secure" in that less than the requisite number of shares provide no information about the secret (i.e. knowing less than the requisite number of shares is the same as knowing none of the shares). This holds from version 1.1.1. Earlier versions never used a zero coefficient, which leaked a small amount of information with every share, see the changelog. However, because the size of each share is the same as the size of the secret (when using binary Galois fields, as secrets.js does), in practice it does leak _some_ information, namely the _size_ of the secret. Therefore, if you will be using secrets.js to share _short_ password strings (which can be brute-forced much more easily than longer ones), it would be wise to zero-pad them so that the shares do not leak information about the size of the secret. With this in mind, secrets.js will zero-pad in multiples of 128 bits by default which slightly increases the share size for small secrets in the name of added security. You can increase or decrease this padding manually by passing the `padLength` argument to `secrets.share()`.
 
-### Things the library does not do
-
-These are limits of the 1.x design. The [security policy](SECURITY.md) has the full list.
-
-* **Shares are not authenticated.** A share that has been altered, or that belongs to a different secret of the same length, combines to a wrong result without an error. Fewer shares than the threshold also give a wrong result, because a share does not record the threshold. If you need to detect this, store a hash of the secret alongside the shares and check it after combining. From version 1.2.0 `secrets.combine()` does throw when the shares have different lengths, which catches a share that was cut off.
-* **`secrets.combine()` can change the configuration.** When the shares were made with a different number of bits than the current setting, `combine()` calls `secrets.init()` with their setting. The new setting stays in effect, and a generator set with `secrets.setRNG()` is replaced by the default one.
-* **`hasCSPRNG` does not judge quality.** `secrets.getConfig().hasCSPRNG` is `true` whenever a generator is set. That includes one you supplied yourself and the `"testRandom"` generator, which is not random and must never be used outside tests.
-
 When `secrets.share()` is called with a `padLength`, the `secret` is zero-padded so that it's length is a multiple of the padLength. The second example above can be modified to use 1024-bit zero-padding, producing longer shares:
 
 	var pw = '<<PassWord123>>';
@@ -231,6 +252,13 @@ When `secrets.share()` is called with a `padLength`, the `secret` is zero-padded
 
 	console.log( comb === pw  ); // => true
 
+### Things the library does not do
+
+These are limits of the 1.x design. The [security policy](SECURITY.md) has the full list.
+
+* **Shares are not authenticated.** A share that has been altered, or that belongs to a different secret of the same length, combines to a wrong result without an error. Fewer shares than the threshold also give a wrong result, because a share does not record the threshold. If you need to detect this, store a hash of the secret alongside the shares and check it after combining. From version 1.2.0 `secrets.combine()` does throw in two cases it can recognise: when the lengths of the shares show that they cannot all belong to one secret, which catches a share that was cut off, and when two shares have the same id but different data.
+* **`secrets.combine()` can change the configuration.** When the shares were made with a different number of bits than the current setting, `combine()` calls `secrets.init()` with their setting. The new setting stays in effect, and a generator set with `secrets.setRNG()` is replaced by the default one.
+* **`hasCSPRNG` does not judge quality.** `secrets.getConfig().hasCSPRNG` is `true` whenever a generator is set. That includes one you supplied yourself and the `"testRandom"` generator, which is not random and must never be used outside tests.
 
 ## License
 secrets.js is released under the MIT License. See the `LICENSE` file.
@@ -282,11 +310,13 @@ All of these run in GitHub Actions on every push and pull request to the `1.x` b
 ## Changelog
 
 * 1.2.0
-	* The library now loads where there is no `window` object, such as a web worker, a service worker or a server runtime without Node's `crypto` module. Earlier versions threw `ReferenceError: window is not defined` there while loading. The library now looks for `crypto.getRandomValues()` on `window` first, as before, and then on `self`, `globalThis` and `global`. Environments where 1.1.1 loaded choose the same generator as before.
+	* The library now loads where there is no `window` object, such as a web worker, a service worker or a server runtime without Node's `crypto` module, when it is loaded with `importScripts()` or through a bundler. Earlier versions threw `ReferenceError: window is not defined` there while loading. The library now looks for `crypto.getRandomValues()` on `window` first, as before, and then on `self`, `globalThis` and `global`. Environments where 1.1.1 loaded choose the same generator as before.
 	* A failed `secrets.init()`, for example `secrets.init(2)`, used to leave the library unconfigured. A later `secrets.combine()` could then return a wrong secret without an error, and `secrets.share()` threw `config.rng is not a function`. The previous configuration is now kept when `init()` throws.
-	* [Behavior change] `secrets.combine()` throws `Mismatched shares: Different lengths.` when the shares do not all have the same length. Previously it returned a wrong result. This catches a share that was cut off when it was copied.
+	* [Behavior change] `secrets.combine()` throws `Mismatched shares: Different lengths.` when the lengths of the shares show that they cannot all belong to one secret. Previously such shares were combined anyway and gave a wrong result without an error. At the default 8 bits, and at every other setting that is a multiple of 4, all shares must have exactly the same length, so a share that was cut off when it was copied is always caught. At the other settings `secrets.newShare()` can add zeros at the front of a share. There a share may be longer than the shortest one if its extra digits are all zeros, and a cut-off share is caught often but not reliably. At some of those settings a cut-off share that came from `secrets.newShare()` is never caught. Every share the library has ever made is still accepted. A share whose leading zeros were removed by hand is refused, because it cannot be told apart from one that was cut off.
+	* [Behavior change] `secrets.combine()` throws `Mismatched shares: Different data for the same id.` when two shares have the same id but different data. Previously it used whichever of the two came first, so the result depended on the order of the shares. The same share given more than once is still accepted, in upper or lower case. This also applies to shares from two separate `secrets.share()` calls on the same secret. Such shares cannot be combined with each other. Giving both sets used to return the secret only when the shares of one set came first and the other set added no new ids, and returned a wrong result otherwise. It now throws as soon as two of them have the same id.
+	* [Bug fix] `secrets.newShare()` wrote the wrong id on the share when the id was 10 or more. The decimal digits of the id were read as hex, so the share for id 10 was labelled 16 (`10` in hex). A share labelled that way combines to a wrong secret without an error. At the default 8 bits this affected ids 10 to 99; ids of 100 and above were refused with an error. Ids 1 to 9 were never affected, and nor were the shares that `secrets.share()` makes. Versions 2.0.0 and later never had this problem.
+	* If you hold a share that `secrets.newShare()` made with version 1.1.1 or earlier and an id of 10 or more, it can be repaired. Read the id digits, which follow the first character of the share, as a decimal number and write that number back in hex with the same number of digits. For example a share made with id 10 starts with `810`, and becomes `80a` followed by the same data.
 	* A share that is not a string now gives `Invalid share : Share must be a string.` instead of a `TypeError`.
-	* The error for unparseable share data no longer includes the share.
 	* [Behavior change] `secrets.setRNG("browserCryptoGetRandomValues")` now works wherever the global scope has `crypto.getRandomValues()`, including current Node.js. Previously it threw a `ReferenceError` outside a browser page.
 	* The npm package now contains only `secrets.js`, `secrets.min.js`, the README, the license and the security policy. It no longer ships the specs, examples and build files.
 	* Development: Grunt is replaced by npm scripts, the specs run on a current Jasmine, and the suite runs in GitHub Actions on Node.js and in headless Chrome. `secrets.min.js` is built reproducibly and carries the version in its header.

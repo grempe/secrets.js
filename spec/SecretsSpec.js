@@ -377,13 +377,51 @@ describe("Secrets", function () {
             expect(combinedKey).not.toEqual(key);
         });
 
-        // FIXME : A cheater (imposter) share of the right format doesn't force failure.
-        xit("unless given a share which was not part of the original set of shares", function () {
-            var cheaterKey = secrets.random(10);
-            var cheaterShares = secrets.share(cheaterKey, 3, 2);
-            shares.push(cheaterShares[0]);
+        // Shares carry no checksum, so combine() can only recognise a share
+        // of another secret when its shape gives it away: a different length,
+        // or an id that another share in the set already has. The next three
+        // specs pin down what is and is not detected.
+        // See "Things the library does not do" in the README.
+        it("unless given a share which was not part of the original set of shares", function () {
+            // Another secret of the same size, split into enough shares to
+            // have an id (11) that the original set does not use.
+            var cheaterKey = key.slice(0, -1) + (key.slice(-1) === "0" ? "1" : "0");
+            var cheaterShares = secrets.share(cheaterKey, 11, threshold);
+            shares.push(cheaterShares[10]);
             var combinedKey = secrets.combine(shares);
             expect(combinedKey).not.toEqual(key);
+        });
+
+        it("unless given a share of another secret that has a different length", function () {
+            // A shorter secret, again with an id (11) that is not in use.
+            var cheaterKey = secrets.random(10);
+            var cheaterShares = secrets.share(cheaterKey, 11, 2);
+            shares.push(cheaterShares[10]);
+
+            expect(function () {
+                secrets.combine(shares);
+            }).toThrowError("Mismatched shares: Different lengths.");
+        });
+
+        it("unless given a share of another secret that reuses the id of one of the shares", function () {
+            var cheaterKey = key.slice(0, -1) + (key.slice(-1) === "0" ? "1" : "0");
+            var cheaterShares = secrets.share(cheaterKey, numShares, threshold);
+
+            expect(function () {
+                secrets.combine(shares.concat([cheaterShares[0]]));
+            }).toThrowError("Mismatched shares: Different data for the same id.");
+
+            expect(function () {
+                secrets.combine([cheaterShares[0]].concat(shares));
+            }).toThrowError("Mismatched shares: Different data for the same id.");
+
+            // This is the input of the spec that was disabled from 2015 to
+            // 2026: a share of a shorter secret with id 1.
+            cheaterShares = secrets.share(secrets.random(10), 3, 2);
+
+            expect(function () {
+                secrets.combine(shares.concat([cheaterShares[0]]));
+            }).toThrowError("Mismatched shares: Different data for the same id.");
         });
 
         it("unless given a malformed share", function () {
@@ -425,6 +463,33 @@ describe("Secrets", function () {
             var newShare = secrets.newShare(1.3, shares);
             var combinedKey = secrets.combine(shares.slice(1).concat(newShare));
             expect(combinedKey).toEqual(key);
+        });
+
+        it("with an ID of 10 or more, labelled with that ID and usable to recover the key", function () {
+            // Up to 1.1.1 the ID was written wrongly for 10 and above. The
+            // share for ID 10 was labelled 16, and combined to a wrong secret.
+            var shares = secrets.share(key, 3, 2),
+                ids = [10, 11, 15, 16, 20, 99, 100, 200, 255, "a", "0a", "10", "ff"],
+                expected = [10, 11, 15, 16, 20, 99, 100, 200, 255, 10, 10, 16, 255],
+                newShare,
+                i;
+
+            for (i = 0; i < ids.length; i++) {
+                newShare = secrets.newShare(ids[i], shares);
+                expect(secrets.extractShareComponents(newShare).id).toEqual(expected[i]);
+                expect(secrets.combine([shares[0], newShare])).toEqual(key);
+                expect(secrets.combine([newShare, shares[1]])).toEqual(key);
+            }
+        });
+
+        it("with an ID below 10, labelled as it always was", function () {
+            var shares = secrets.share(key, 3, 2),
+                i;
+
+            for (i = 1; i <= 9; i++) {
+                expect(secrets.newShare(i, shares).slice(0, 3)).toEqual("80" + i);
+                expect(secrets.newShare(i, shares)).toEqual(secrets.newShare(String(i), shares));
+            }
         });
 
         it("unless ID arg is < 1", function () {
