@@ -117,6 +117,10 @@ export function _getRNG(type?: RNGType): RNGFunction
 
 export function _isSetRNG(): boolean
 
+export function _hasCryptoGetRandomValues(): boolean
+
+export function _hasCryptoRandomBytes(): boolean
+
 /**
  * Splits a number string `bits`-length segments, after first
  * optionally zero-padding it to a length that is a multiple of `padLength.
@@ -161,7 +165,7 @@ export function _getShares(
 ): Array<Share>
 
 export function _constructPublicShareString(
-  bits: string,
+  bits: number | string,
   id: string,
   data: string
 ): string

@@ -48,8 +48,6 @@ assertES5("secrets.js", src)
 // `ie` keeps the output compatible with old browsers. Without it uglify-js
 // rewrites some functions as arrow functions.
 var result = UglifyJS.minify(src, {
-    compress: true,
-    mangle: true,
     ie: true,
     output: { preamble: banner }
 })
