@@ -19,11 +19,10 @@
       You should see three identical keys below, with a key both before and
       after a share and combine operation.
     </p>
-    <div id="output"></div>
+    <pre id="output"></pre>
 
     <br />
 
-    <script src="../node_modules/jquery/dist/jquery.min.js"></script>
     <script src="../secrets.js"></script>
 
     <script charset="utf-8">
@@ -35,7 +34,8 @@
       comb1 = secrets.combine(shares)
       newShare = secrets.newShare(8, shares)
       comb2 = secrets.combine(shares.slice(1, 5).concat(newShare))
-      $("#output").text(key + "\n" + comb1 + "\n" + comb2)
+      document.getElementById("output").textContent =
+        key + "\n" + comb1 + "\n" + comb2
     </script>
   </body>
 </html>

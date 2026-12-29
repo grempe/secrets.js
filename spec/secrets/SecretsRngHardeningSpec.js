@@ -11,8 +11,14 @@ if (typeof require === "function" && typeof module === "object") {
         var fs = require("fs")
         var path = require("path")
         var nodeCrypto = require("crypto")
+        // SECRETS_JS selects the build under test, for example secrets.min.js.
         var src = fs.readFileSync(
-            path.join(__dirname, "..", "..", "secrets.js"),
+            path.join(
+                __dirname,
+                "..",
+                "..",
+                process.env.SECRETS_JS || "secrets.js"
+            ),
             "utf8"
         )
         var invalid = "Random number generator returned invalid data."

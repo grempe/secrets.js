@@ -3,27 +3,37 @@
     "version": "2.0.1",
     "description": "Shamir's threshold secret sharing scheme for JavaScript.",
     "main": "secrets.js",
+    "types": "./secrets.js.d.ts",
+    "typings": "./secrets.js.d.ts",
+    "files": [
+        "secrets.js",
+        "secrets.min.js",
+        "secrets.js.d.ts",
+        "SECURITY.md"
+    ],
     "directories": {
         "example": "examples"
     },
-    "dependencies": {},
     "devDependencies": {
-        "grunt": "^1.0",
-        "grunt-check-modules": "^1.0.0",
-        "grunt-contrib-uglify": "^4.0",
-        "grunt-contrib-watch": "^1.1",
-        "grunt-jasmine-nodejs": "^1.6",
-        "jasmine": "^3.4.0",
-        "jquery": "^3.4",
-        "uglify-js": "^3.6.0"
+        "acorn": "^8.19.2",
+        "jasmine": "^7.1.0",
+        "jasmine-browser-runner": "^5.1.0",
+        "uglify-js": "^3.19.3"
     },
     "scripts": {
-        "build": "./node_modules/.bin/grunt uglify",
-        "test": "./node_modules/.bin/jasmine",
+        "build": "node scripts/minify.js",
+        "build:check": "node scripts/minify.js --check",
+        "package:check": "node scripts/check-package.js",
+        "smoke": "node scripts/smoke.js",
+        "test": "jasmine",
+        "test:min": "SECRETS_JS=secrets.min.js jasmine",
+        "test:browser": "jasmine-browser-runner runSpecs --config=spec/support/jasmine-browser.mjs",
+        "test:browser:min": "SECRETS_JS=secrets.min.js jasmine-browser-runner runSpecs --config=spec/support/jasmine-browser.mjs",
+        "serve:browser": "jasmine-browser-runner serve --config=spec/support/jasmine-browser.mjs",
         "test-browser": "open SpecRunner.html",
         "test-browser-min": "npm run build && open SpecRunnerMinified.html",
         "test-benchmark": "npm run build && open benchmark/benchmark.html",
-        "watch": "./node_modules/.bin/grunt watch"
+        "version": "npm run build && git add secrets.min.js"
     },
     "repository": {
         "type": "git",
@@ -44,6 +54,5 @@
     "bugs": {
         "url": "https://github.com/grempe/secrets.js/issues"
     },
-    "homepage": "https://github.com/grempe/secrets.js",
-    "typings": "./secrets.js.d.ts"
+    "homepage": "https://github.com/grempe/secrets.js"
 }

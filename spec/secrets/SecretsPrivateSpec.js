@@ -74,22 +74,6 @@ describe("Secrets private function", function() {
         })
     })
 
-    describe("hex2bin()", function() {})
-
-    describe("bin2hex()", function() {})
-
-    describe("getRNG()", function() {})
-
-    describe("isSetRNG()", function() {})
-
-    describe("splitNumStringToIntArray()", function() {})
-
-    describe("horner()", function() {})
-
-    describe("lagrange()", function() {})
-
-    describe("getShares()", function() {})
-
     describe("constructPublicShareString()", function() {
         it("should construct a well formed 3 bit share", function() {
             expect(secrets._constructPublicShareString(3, 1, "ffff")).toEqual(

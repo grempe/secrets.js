@@ -276,45 +276,71 @@ secrets.js is released under the MIT License. See the `LICENSE` file.
 
 ## Development and Testing
 
+The library has no runtime dependencies. The development tools need a current Node.js LTS release.
+
 ```bash
 cd secrets.js/
 npm install
 ```
 
-### Continuous Development
-
-Watch all JavaScript files and run the testing and minification tasks on every save to a file.
-
-```bash
-npm run watch
-```
-
 ### Build & Minify
 
-The minified version of the `secrets.js` can be found in `secrets.min.js`. This file was generated using the [UglifyJS2](https://github.com/mishoo/UglifyJS2) tool.
+The minified version of `secrets.js` is `secrets.min.js`. It is generated with [UglifyJS](https://github.com/mishoo/UglifyJS) at the version pinned in `package-lock.json`, so you can rebuild it yourself and compare it byte for byte with the published file.
 
 ```bash
 npm run build
 ```
 
-### Node.js Testing with Jasmine
-
-You can also run the Jasmine test suite within a Node.js instance.
+To check that `secrets.min.js` is up to date, and that both files are still valid ES5:
 
 ```bash
-npm run test
+npm run build:check
+```
+
+### Node.js Testing with Jasmine
+
+Run the [Jasmine](https://jasmine.github.io/) test suite against the source or against the minified build:
+
+```bash
+npm test
+npm run test:min
 ```
 
 ### Browser Testing with Jasmine
 
-There is a [Jasmine](https://jasmine.github.io/) test suite that exercises the entire `secrets` module that can be run against the source code or the minified version.
+Run the same suite in headless Chrome, where the library uses `crypto.getRandomValues()`:
 
 ```bash
-npm run test-browser
-npm run test-browser-min
+npm run test:browser
+npm run test:browser:min
 ```
 
+To run it in a browser of your choice, start the test server and open the address it prints:
+
+```bash
+npm run serve:browser
+```
+
+`SpecRunner.html` and `SpecRunnerMinified.html` also still work when served from the project directory after `npm install`.
+
+### Other checks
+
+```bash
+npm run smoke          # dependency-free check, also runs on old Node.js versions
+npm run package:check  # the npm package contains only the expected files
+```
+
+All of these run in GitHub Actions on every push and pull request.
+
 ## Changelog
+
+- Unreleased
+
+  - The npm package now contains only `secrets.js`, `secrets.min.js`, the type declarations, `README.md`, `LICENSE` and `SECURITY.md`. The tests, examples and audit report are no longer installed. They remain in the repository.
+  - `secrets.min.js` is built by `npm run build` with a pinned minifier and can be reproduced byte for byte. Its banner carries the version instead of the build date.
+  - [Testing] Replaced Grunt with npm scripts, updated Jasmine, and added continuous integration on current Node.js releases, headless Chrome and older Node.js versions.
+  - [Testing] The specs no longer depend on the order they run in.
+  - Removed the `npm run watch` task.
 
 - 2.0.1
 
