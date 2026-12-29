@@ -29,7 +29,7 @@ type RNGFunction = (bits: number) => string
 /**
  * Initialize secrets with default settings.
  */
-export function init(bits: number, rngType: string): void
+export function init(bits?: number, rngType?: string): void
 
 /**
  * Get the current config.
@@ -52,9 +52,10 @@ export function extractShareComponents(share: string): ShareComponents
 
 /**
  * Set the PRNG to use. If no RNG function is supplied, pick a default using getRNG()
- * @param rng One of the acceptable RNG types.
+ * @param rng One of the acceptable RNG types, or a function that takes a
+ * number of bits and returns that many random binary digits as a string.
  */
-export function setRNG(rng?: RNGType): void
+export function setRNG(rng?: RNGType | RNGFunction): boolean
 
 /**
  * Converts a given UTF16 character string to the HEX representation.
@@ -92,7 +93,7 @@ export function share(
  * Generate a new share with id `id` (a number between 1 and 2^bits-1)
  * `id` can be a Number or a String in the default radix (16)
  */
-export function newShare(id: number, shares: Shares): string
+export function newShare(id: number | string, shares: Shares): string
 
 export function _reset(): void
 
@@ -134,7 +135,7 @@ export function _splitNumStringToIntArray(
  *       so if fx===0, just set fx to coeff[i] because
  *       using the exp/log form will result in incorrect value
  */
-export function _horner(x: number, coeffs: number): number
+export function _horner(x: number, coeffs: Array<number>): number
 
 /**
  * Evaluate the Lagrange interpolation polynomial at x = `at`
