@@ -42,6 +42,7 @@
         config,
         preGenPadding,
         runCSPRNGTest,
+        zeroRunBits,
         sjclParanoia,
         CSPRNGTypes;
 
@@ -62,6 +63,7 @@
         config = {};
         preGenPadding = new Array(1024).join("0"); // Pre-generate a string of 1024 0's for use by padLeft().
         runCSPRNGTest = true;
+        zeroRunBits = 0;
         sjclParanoia = 10;
 
         // WARNING : Never use 'testRandom' except for testing.
@@ -171,11 +173,10 @@
 
             str = str.substr(-bits);
 
-            // return null so this result can be re-processed if the result is all 0's.
-            if ((str.match(/0/g) || []).length === str.length) {
-                return null;
-            }
-
+            // All zeros is a valid value and is returned like any other. Rejecting
+            // it would make every coefficient non-zero, and coefficients must be
+            // uniform over the whole field for fewer than the threshold number of
+            // shares to reveal nothing about the secret.
             return str;
         }
 
@@ -205,14 +206,6 @@
             return hex;
         }
 
-        // construct() returns null for all zero output so the caller can
-        // draw again. A working source needs more than this many draws with
-        // probability at most 2^-128. A source that is stuck at zero would
-        // otherwise loop forever.
-        function maxDraws(bits) {
-            return Math.ceil(128 / bits) + 1;
-        }
-
         // Node.js : crypto.randomBytes()
         // Note : Node.js and crypto.randomBytes() uses the OpenSSL RAND_bytes() function for its CSPRNG.
         //        Node.js will need to have been compiled with OpenSSL for this to work.
@@ -222,23 +215,14 @@
             var buf,
                 bytes,
                 radix,
-                size,
-                tries = maxDraws(bits),
-                str = null;
+                size;
 
             radix = 16;
             size = 4;
             bytes = Math.ceil(bits / 8);
+            buf = crypto.randomBytes(bytes);
 
-            while (str === null) {
-                if (tries-- === 0) {
-                    throw new Error("Random number generator returned invalid data.");
-                }
-                buf = crypto.randomBytes(bytes);
-                str = construct(bits, bytesToHex(buf, bytes), radix, size);
-            }
-
-            return str;
+            return construct(bits, bytesToHex(buf, bytes), radix, size);
         }
 
         // Browser : window.crypto.getRandomValues()
@@ -249,25 +233,18 @@
             var arr,
                 elems,
                 radix,
-                size,
-                tries = maxDraws(bits),
-                str = null;
+                size;
 
             radix = 10;
             size = 32;
             elems = Math.ceil(bits / 32);
-            while (str === null) {
-                if (tries-- === 0) {
-                    throw new Error("Random number generator returned invalid data.");
-                }
-                // Read from the array we allocated, not from the return
-                // value, so the element type and length are always known.
-                arr = new Uint32Array(elems);
-                window.crypto.getRandomValues(arr);
-                str = construct(bits, arr, radix, size);
-            }
 
-            return str;
+            // Read from the array we allocated, not from the return
+            // value, so the element type and length are always known.
+            arr = new Uint32Array(elems);
+            window.crypto.getRandomValues(arr);
+
+            return construct(bits, arr, radix, size);
         }
 
         // Browser SJCL : If the Stanford Javascript Crypto Library (SJCL) is loaded in the browser
@@ -278,9 +255,7 @@
         function browserSJCLRandom(bits) {
             var elems,
                 radix,
-                size,
-                tries = maxDraws(bits),
-                str = null;
+                size;
 
             radix = 10;
             size = 32;
@@ -290,16 +265,9 @@
                 throw new Error("SJCL isn't finished seeding the RNG yet.");
             }
 
-            // Draw again on all zero output, as the other generators do.
-            // Returning null here became a NaN coefficient.
-            while (str === null) {
-                if (tries-- === 0) {
-                    throw new Error("Random number generator returned invalid data.");
-                }
-                str = construct(bits, sjcl.random.randomWords(elems, sjclParanoia), radix, size);
-            }
-
-            return str;
+            // construct() used to return null for all zero output, which
+            // became a NaN coefficient here. It now returns the zero value.
+            return construct(bits, sjcl.random.randomWords(elems, sjclParanoia), radix, size);
         }
 
         // /////////////////////////////////////////////////////////////
@@ -313,8 +281,7 @@
                 elems,
                 int,
                 radix,
-                size,
-                str = null;
+                size;
 
             radix = 10;
             size = 32;
@@ -327,11 +294,7 @@
                 arr[i] = int;
             }
 
-            while (str === null) {
-                str = construct(bits, arr, radix, size);
-            }
-
-            return str;
+            return construct(bits, arr, radix, size);
         }
 
         // Return a random generator function for browsers that support HTML5
@@ -442,10 +405,24 @@
         return sum;
     }
 
-    // This is the basic polynomial generation and evaluation function
-    // for a `config.bits`-length secret (NOT an arbitrary length)
-    // Note: no error-checking at this stage! If `secret` is NOT
-    // a NUMBER less than 2^bits-1, the output will be incorrect!
+    // All zeros is a valid draw and is used like any other value. A source
+    // that is stuck at zero is a different matter, because all zero
+    // coefficients make every share equal the secret. So consecutive all zero
+    // draws are counted, and once they add up to 128 bits the source is
+    // treated as broken. A working source does that with probability at most
+    // 2^-128. With the default padding share() draws at least 128 bits of
+    // coefficients, so a stuck source throws before any share is returned.
+    function trackZeroRun(str) {
+        if (str.indexOf("1") === -1) {
+            zeroRunBits += str.length;
+            if (zeroRunBits >= 128) {
+                throw new Error("Random number generator returned invalid data.");
+            }
+        } else {
+            zeroRunBits = 0;
+        }
+    }
+
     // Returns `bits` random binary digits from the configured RNG, throwing if
     // the RNG returns anything else. Every coefficient goes through this check
     // because an unparseable coefficient would make shares equal the secret.
@@ -456,9 +433,15 @@
             throw new Error("Random number generator returned invalid data.");
         }
 
+        trackZeroRun(str);
+
         return str;
     }
 
+    // This is the basic polynomial generation and evaluation function
+    // for a `config.bits`-length secret (NOT an arbitrary length)
+    // Note: no error-checking at this stage! If `secret` is NOT
+    // a NUMBER less than 2^bits-1, the output will be incorrect!
     function getShares(secret, numShares, threshold) {
         var shares = [],
             coeffs = [secret],
@@ -751,6 +734,8 @@
 
             }
 
+            // A newly set RNG starts with a clean record.
+            zeroRunBits = 0;
             config.rng = rng;
 
             return true;
@@ -844,6 +829,8 @@
             if (typeof str !== "string" || !/^[01]+$/.test(str)) {
                 throw new Error("Random number generator returned invalid data.");
             }
+
+            trackZeroRun(str);
 
             return bin2hex(str);
         },
