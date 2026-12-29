@@ -1,5 +1,4 @@
 /*eslint-env node, browser, jasmine */
-/*global secrets */
 
 // Regression tests for https://github.com/grempe/secrets.js/issues/108
 // These load a private copy of the library with a substitute `crypto`
@@ -73,7 +72,7 @@ if (typeof require === "function" && typeof module === "object") {
                     return new Uint8Array(nodeCrypto.randomBytes(n))
                 }
             })
-            // Before the fix only 40 of 1024 values were reachable at 10 bits.
+            // Before the fix only about 40 of 1024 values were reachable at 10 bits.
             expect(distinctCoefficients(lib, 10, 20000)).toBeGreaterThan(1000)
             expect(distinctCoefficients(lib, 16, 20000)).toBeGreaterThan(15000)
         })
@@ -91,6 +90,7 @@ if (typeof require === "function" && typeof module === "object") {
                     return Buffer.from(next(n))
                 }
             })
+            // loading runs the self-test, which consumes bytes
             pos = 0
             var bufOut = []
             var rng = asBuffer._getRNG("nodeCryptoRandomBytes")
@@ -104,6 +104,7 @@ if (typeof require === "function" && typeof module === "object") {
                     return new Uint8Array(next(n))
                 }
             })
+            // loading runs the self-test, which consumes bytes
             pos = 0
             var u8Out = []
             rng = asU8._getRNG("nodeCryptoRandomBytes")
@@ -112,6 +113,77 @@ if (typeof require === "function" && typeof module === "object") {
             }
 
             expect(u8Out).toEqual(bufOut)
+            // Fixed vector, so the encoding cannot drift from 2.0.0.
+            // The zero byte is skipped and redrawn.
+            expect(bufOut).toEqual([
+                "00000111",
+                "00001001",
+                "00001010",
+                "00010000",
+                "01100011",
+                "01100100"
+            ])
+        })
+
+        it("throws instead of hanging when randomBytes() only returns zeros", function() {
+            expect(function() {
+                loadWith({
+                    randomBytes: function(n) {
+                        return Buffer.alloc(n)
+                    }
+                })
+            }).toThrowError(invalid)
+        })
+
+        it("uses getRandomValues() when randomBytes() is not available", function() {
+            var lib = loadWith({
+                getRandomValues: function(arr) {
+                    return nodeCrypto.getRandomValues(arr)
+                }
+            })
+            var key = lib.random(256)
+
+            expect(lib.getConfig().typeCSPRNG).toEqual(
+                "browserCryptoGetRandomValues"
+            )
+            expect(lib.combine(lib.share(key, 5, 3).slice(1, 4))).toEqual(key)
+        })
+
+        it("throws instead of hanging when getRandomValues() does not fill the array it is given", function() {
+            var bad = [
+                // fills a different array and returns it
+                function(arr) {
+                    return nodeCrypto.getRandomValues(
+                        new Uint32Array(arr.length)
+                    )
+                },
+                // does nothing
+                function() {},
+                function(arr) {
+                    return arr
+                }
+            ]
+
+            bad.forEach(function(getRandomValues) {
+                expect(function() {
+                    loadWith({ getRandomValues: getRandomValues })
+                }).toThrowError(invalid)
+            })
+        })
+
+        it("refuses random() output when a custom RNG returns junk after passing the self-test", function() {
+            var lib = loadWith(nodeCrypto),
+                good = lib._getRNG("nodeCryptoRandomBytes"),
+                broken = false
+
+            lib.setRNG(function(bits) {
+                return broken ? "" : good(bits)
+            })
+            broken = true
+
+            expect(function() {
+                lib.random(128)
+            }).toThrowError(invalid)
         })
 
         it("refuses to initialize when randomBytes() returns something that is not bytes", function() {
@@ -163,30 +235,31 @@ if (typeof require === "function" && typeof module === "object") {
         })
 
         it("refuses a custom RNG whose output contains non binary characters after a valid prefix", function() {
+            var lib = loadWith(nodeCrypto)
+
             expect(function() {
-                secrets.init()
-                secrets.setRNG(function() {
+                lib.setRNG(function() {
                     return "1NaN0000"
                 })
             }).toThrowError(/Binary string output not parseable/)
-            secrets.init()
         })
 
         it("refuses a custom RNG that only ever returns zeros", function() {
+            var lib = loadWith(nodeCrypto)
+
             expect(function() {
-                secrets.init()
-                secrets.setRNG(function(bits) {
+                lib.setRNG(function(bits) {
                     return new Array(bits + 1).join("0")
                 })
             }).toThrowError(/Output is always zero/)
-            secrets.init()
         })
 
         it("accepts a uniform custom RNG that sometimes returns zero", function() {
-            var calls = 0
-            secrets.init()
+            var lib = loadWith(nodeCrypto),
+                calls = 0
+
             expect(
-                secrets.setRNG(function(bits) {
+                lib.setRNG(function(bits) {
                     calls++
                     // zero on the first few calls, as a uniform RNG will do
                     // about once in every 256 calls at 8 bits.
@@ -195,7 +268,6 @@ if (typeof require === "function" && typeof module === "object") {
                         : new Array(bits + 1).join("1")
                 })
             ).toEqual(true)
-            secrets.init()
         })
     })
 }
