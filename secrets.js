@@ -38,7 +38,12 @@
 })(this, function(crypto) {
     "use strict"
 
-    var defaults, config, preGenPadding, runCSPRNGTest, CSPRNGTypes
+    var defaults,
+        config,
+        preGenPadding,
+        runCSPRNGTest,
+        zeroRunBits,
+        CSPRNGTypes
 
     function reset() {
         defaults = {
@@ -89,6 +94,7 @@
         config = {}
         preGenPadding = new Array(1024).join("0") // Pre-generate a string of 1024 0's for use by padLeft().
         runCSPRNGTest = true
+        zeroRunBits = 0
 
         // WARNING : Never use 'testRandom' except for testing.
         CSPRNGTypes = [
@@ -233,11 +239,10 @@
 
             str = str.substr(-bits)
 
-            // return null so this result can be re-processed if the result is all 0's.
-            if ((str.match(/0/g) || []).length === str.length) {
-                return null
-            }
-
+            // All zeros is a valid value and is returned like any other. Rejecting
+            // it would make every coefficient non-zero, and coefficients must be
+            // uniform over the whole field for fewer than the threshold number of
+            // shares to reveal nothing about the secret.
             return str
         }
 
@@ -275,42 +280,20 @@
             return hex
         }
 
-        // construct() returns null for all zero output so the caller can
-        // draw again. A working source needs more than this many draws with
-        // probability at most 2^-128. A source that is stuck at zero would
-        // otherwise loop forever.
-        function maxDraws(bits) {
-            return Math.ceil(128 / bits) + 1
-        }
-
         // Node.js : crypto.randomBytes()
         // Note : Node.js and crypto.randomBytes() uses the OpenSSL RAND_bytes() function for its CSPRNG.
         //        Node.js will need to have been compiled with OpenSSL for this to work.
         // See : https://github.com/joyent/node/blob/d8baf8a2a4481940bfed0196308ae6189ca18eee/src/node_crypto.cc#L4696
         // See : https://www.openssl.org/docs/crypto/rand.html
         function nodeCryptoRandomBytes(bits) {
-            var buf,
-                bytes,
-                radix,
-                size,
-                tries = maxDraws(bits),
-                str = null
+            var buf, bytes, radix, size
 
             radix = 16
             size = 4
             bytes = Math.ceil(bits / 8)
+            buf = crypto.randomBytes(bytes)
 
-            while (str === null) {
-                if (tries-- === 0) {
-                    throw new Error(
-                        "Random number generator returned invalid data."
-                    )
-                }
-                buf = crypto.randomBytes(bytes)
-                str = construct(bits, bytesToHex(buf, bytes), radix, size)
-            }
-
-            return str
+            return construct(bits, bytesToHex(buf, bytes), radix, size)
         }
 
         // Browser : crypto.getRandomValues()
@@ -318,30 +301,18 @@
         // See : https://developer.mozilla.org/en-US/docs/Web/API/RandomSource/getRandomValues
         // Supported Browsers : http://caniuse.com/#search=crypto.getRandomValues
         function browserCryptoGetRandomValues(bits) {
-            var arr,
-                elems,
-                radix,
-                size,
-                tries = maxDraws(bits),
-                str = null
+            var arr, elems, radix, size
 
             radix = 10
             size = 32
             elems = Math.ceil(bits / 32)
-            while (str === null) {
-                if (tries-- === 0) {
-                    throw new Error(
-                        "Random number generator returned invalid data."
-                    )
-                }
-                // Read from the array we allocated, not from the return
-                // value, so the element type and length are always known.
-                arr = new Uint32Array(elems)
-                crypto.getRandomValues(arr)
-                str = construct(bits, arr, radix, size)
-            }
 
-            return str
+            // Read from the array we allocated, not from the return
+            // value, so the element type and length are always known.
+            arr = new Uint32Array(elems)
+            crypto.getRandomValues(arr)
+
+            return construct(bits, arr, radix, size)
         }
 
         // /////////////////////////////////////////////////////////////
@@ -351,12 +322,7 @@
         // for testing only. Node.js does not return proper random bytes
         // when run within a PhantomJS container.
         function testRandom(bits) {
-            var arr,
-                elems,
-                int,
-                radix,
-                size,
-                str = null
+            var arr, elems, int, radix, size
 
             radix = 10
             size = 32
@@ -369,11 +335,7 @@
                 arr[i] = int
             }
 
-            while (str === null) {
-                str = construct(bits, arr, radix, size)
-            }
-
-            return str
+            return construct(bits, arr, radix, size)
         }
 
         // Return a random generator function for browsers that support
@@ -480,6 +442,26 @@
         return sum
     }
 
+    // All zeros is a valid draw and is used like any other value. A source
+    // that is stuck at zero is a different matter, because all zero
+    // coefficients make every share equal the secret. So consecutive all zero
+    // draws are counted, and once they add up to 128 bits the source is
+    // treated as broken. A working source does that with probability at most
+    // 2^-128. With the default padding share() draws at least 128 bits of
+    // coefficients, so a stuck source throws before any share is returned.
+    function trackZeroRun(str) {
+        if (str.indexOf("1") === -1) {
+            zeroRunBits += str.length
+            if (zeroRunBits >= 128) {
+                throw new Error(
+                    "Random number generator returned invalid data."
+                )
+            }
+        } else {
+            zeroRunBits = 0
+        }
+    }
+
     // Returns `bits` random binary digits from the configured RNG, throwing if
     // the RNG returns anything else. Every coefficient goes through this check
     // because an unparseable coefficient would make shares equal the secret.
@@ -495,6 +477,8 @@
                 "Random number generator returned invalid data."
             )
         }
+
+        trackZeroRun(str)
 
         return str
     }
@@ -875,6 +859,8 @@
                 }
             }
 
+            // A newly set RNG starts with a clean record.
+            zeroRunBits = 0
             config.rng = rng
 
             return true
@@ -1002,6 +988,8 @@
                     "Random number generator returned invalid data."
                 )
             }
+
+            trackZeroRun(str)
 
             return bin2hex(str)
         },
