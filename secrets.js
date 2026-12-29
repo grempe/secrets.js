@@ -3,7 +3,7 @@
 // @license MIT
 
 /*jslint passfail: false, bitwise: true, nomen: true, plusplus: true, todo: false, maxerr: 1000 */
-/*global define, require, module, exports, window, Uint32Array, sjcl */
+/*global define, require, module, exports, window, self, global, globalThis, Uint32Array, sjcl */
 
 // eslint : http://eslint.org/docs/configuring/
 /*eslint-env node, browser, jasmine, sjcl */
@@ -68,6 +68,30 @@
 
         // WARNING : Never use 'testRandom' except for testing.
         CSPRNGTypes = ["nodeCryptoRandomBytes", "browserCryptoGetRandomValues", "browserSJCLRandom", "testRandom"];
+    }
+
+    // Returns the object that holds `crypto` and `sjcl` in a browser.
+    // `window` comes first, as it always has. Web workers, service workers
+    // and several server runtimes have no `window`, and referring to it
+    // there used to throw a ReferenceError while the library was loading.
+    function globalScope() {
+        if (typeof window === "object" && window) {
+            return window;
+        }
+
+        if (typeof self === "object" && self) {
+            return self;
+        }
+
+        if (typeof globalThis === "object" && globalThis) {
+            return globalThis;
+        }
+
+        if (typeof global === "object" && global) {
+            return global;
+        }
+
+        return undefined;
     }
 
     function isSetRNG() {
@@ -147,6 +171,7 @@
     //    "browserSJCLRandom"
     //
     function getRNG(type) {
+        var scope = globalScope();
 
         function construct(bits, arr, radix, size) {
             var i = 0,
@@ -242,7 +267,7 @@
             // Read from the array we allocated, not from the return
             // value, so the element type and length are always known.
             arr = new Uint32Array(elems);
-            window.crypto.getRandomValues(arr);
+            globalScope().crypto.getRandomValues(arr);
 
             return construct(bits, arr, radix, size);
         }
@@ -314,13 +339,13 @@
             runCSPRNGTest = false;
             config.typeCSPRNG = type;
             return browserSJCLRandom;
-        } else if (typeof crypto === "object" && typeof crypto.randomBytes === "function") {
+        } else if (crypto && typeof crypto === "object" && typeof crypto.randomBytes === "function") {
             config.typeCSPRNG = "nodeCryptoRandomBytes";
             return nodeCryptoRandomBytes;
-        } else if (window && window.crypto && (typeof window.crypto.getRandomValues === "function" || typeof window.crypto.getRandomValues === "object") && (typeof Uint32Array === "function" || typeof Uint32Array === "object")) {
+        } else if (scope && scope.crypto && (typeof scope.crypto.getRandomValues === "function" || typeof scope.crypto.getRandomValues === "object") && (typeof Uint32Array === "function" || typeof Uint32Array === "object")) {
             config.typeCSPRNG = "browserCryptoGetRandomValues";
             return browserCryptoGetRandomValues;
-        } else if (window && window.sjcl && typeof window.sjcl === "object" && typeof window.sjcl.random === "object") {
+        } else if (scope && scope.sjcl && typeof scope.sjcl === "object" && typeof scope.sjcl.random === "object") {
             runCSPRNGTest = false;
             config.typeCSPRNG = "browserSJCLRandom";
             return browserSJCLRandom;
@@ -485,70 +510,108 @@
         return newShareString;
     }
 
+    function saveState() {
+        return {
+            defaults: defaults,
+            config: config,
+            preGenPadding: preGenPadding,
+            runCSPRNGTest: runCSPRNGTest,
+            zeroRunBits: zeroRunBits,
+            sjclParanoia: sjclParanoia,
+            CSPRNGTypes: CSPRNGTypes
+        };
+    }
+
+    function restoreState(state) {
+        defaults = state.defaults;
+        config = state.config;
+        preGenPadding = state.preGenPadding;
+        runCSPRNGTest = state.runCSPRNGTest;
+        zeroRunBits = state.zeroRunBits;
+        sjclParanoia = state.sjclParanoia;
+        CSPRNGTypes = state.CSPRNGTypes;
+    }
+
+    // Does the work of init(). `api` is the exported object.
+    function initialize(api, bits, rngType) {
+        var logs = [],
+            exps = [],
+            x = 1,
+            primitive,
+            i;
+
+        // reset all config back to initial state
+        reset();
+
+        if (bits && (typeof bits !== "number" || bits % 1 !== 0 || bits < defaults.minBits || bits > defaults.maxBits)) {
+            throw new Error("Number of bits must be an integer between " + defaults.minBits + " and " + defaults.maxBits + ", inclusive.");
+        }
+
+        if (rngType && CSPRNGTypes.indexOf(rngType) === -1) {
+            throw new Error("Invalid RNG type argument : '" + rngType + "'");
+        }
+
+        config.radix = defaults.radix;
+        config.bits = bits || defaults.bits;
+        config.size = Math.pow(2, config.bits);
+        config.maxShares = config.size - 1;
+
+        // Construct the exp and log tables for multiplication.
+        primitive = defaults.primitivePolynomials[config.bits];
+
+        for (i = 0; i < config.size; i++) {
+            exps[i] = x;
+            logs[x] = i;
+            x = x << 1;              // Left shift assignment
+            if (x >= config.size) {
+                x = x ^ primitive;   // Bitwise XOR assignment
+                x = x & config.maxShares;  // Bitwise AND assignment
+            }
+        }
+
+        config.logs = logs;
+        config.exps = exps;
+
+        if (rngType) {
+            api.setRNG(rngType);
+        }
+
+        if (!isSetRNG()) {
+            api.setRNG();
+        }
+
+        // Setup SJCL and start collecting entropy from mouse movements
+        if (config.typeCSPRNG === "browserSJCLRandom") {
+            /*eslint-disable new-cap */
+            sjcl.random = new sjcl.prng(sjclParanoia);
+            /*eslint-enable new-cap */
+            sjcl.random.startCollectors();
+        }
+
+        if (!isSetRNG() || !config.bits || !config.size || !config.maxShares || !config.logs || !config.exps || config.logs.length !== config.size || config.exps.length !== config.size) {
+            throw new Error("Initialization failed.");
+        }
+
+    }
+
     // EXPORTED FUNCTIONS
     // //////////////////
 
     var secrets = {
 
         init: function (bits, rngType) {
-            var logs = [],
-                exps = [],
-                x = 1,
-                primitive,
-                i;
+            var previous = saveState();
 
-            // reset all config back to initial state
-            reset();
-
-            if (bits && (typeof bits !== "number" || bits % 1 !== 0 || bits < defaults.minBits || bits > defaults.maxBits)) {
-                throw new Error("Number of bits must be an integer between " + defaults.minBits + " and " + defaults.maxBits + ", inclusive.");
+            // If anything below throws, put back the configuration that was
+            // in place before the call. Otherwise a failed init() would leave
+            // the library half configured, and a later combine() could return
+            // a wrong result without an error.
+            try {
+                initialize(this, bits, rngType);
+            } catch (e) {
+                restoreState(previous);
+                throw e;
             }
-
-            if (rngType && CSPRNGTypes.indexOf(rngType) === -1) {
-                throw new Error("Invalid RNG type argument : '" + rngType + "'");
-            }
-
-            config.radix = defaults.radix;
-            config.bits = bits || defaults.bits;
-            config.size = Math.pow(2, config.bits);
-            config.maxShares = config.size - 1;
-
-            // Construct the exp and log tables for multiplication.
-            primitive = defaults.primitivePolynomials[config.bits];
-
-            for (i = 0; i < config.size; i++) {
-                exps[i] = x;
-                logs[x] = i;
-                x = x << 1;              // Left shift assignment
-                if (x >= config.size) {
-                    x = x ^ primitive;   // Bitwise XOR assignment
-                    x = x & config.maxShares;  // Bitwise AND assignment
-                }
-            }
-
-            config.logs = logs;
-            config.exps = exps;
-
-            if (rngType) {
-                this.setRNG(rngType);
-            }
-
-            if (!isSetRNG()) {
-                this.setRNG();
-            }
-
-            // Setup SJCL and start collecting entropy from mouse movements
-            if (config.typeCSPRNG === "browserSJCLRandom") {
-                /*eslint-disable new-cap */
-                sjcl.random = new sjcl.prng(sjclParanoia);
-                /*eslint-enable new-cap */
-                sjcl.random.startCollectors();
-            }
-
-            if (!isSetRNG() || !config.bits || !config.size || !config.maxShares || !config.logs || !config.exps || config.logs.length !== config.size || config.exps.length !== config.size) {
-                throw new Error("Initialization failed.");
-            }
-
         },
 
         // Evaluates the Lagrange interpolation polynomial at x=`at` for
@@ -556,7 +619,8 @@
         // Array. Each share is expressed in base `inputRadix`. The output
         // is expressed in base `outputRadix'.
         combine: function (shares, at) {
-            var i,
+            var dataLength,
+                i,
                 idx,
                 j,
                 len,
@@ -578,6 +642,15 @@
                     setBits = share.bits;
                 } else if (share.bits !== setBits) {
                     throw new Error("Mismatched shares: Different bit settings.");
+                }
+
+                // Shares of one secret always have the same length. A share
+                // of another length was cut off, or belongs to another secret,
+                // and would give a wrong result without an error.
+                if (dataLength === undefined) {
+                    dataLength = share.data.length;
+                } else if (share.data.length !== dataLength) {
+                    throw new Error("Mismatched shares: Different lengths.");
                 }
 
                 // Reset everything to the bit settings of the shares.
@@ -634,6 +707,10 @@
                 regexStr,
                 shareComponents;
 
+            if (typeof share !== "string") {
+                throw new Error("Invalid share : Share must be a string.");
+            }
+
             // Extract the first char which represents the bits in Base 36
             bits = parseInt(share.substr(0, 1), 36);
 
@@ -667,7 +744,9 @@
                 return obj;
             }
 
-            throw new Error("The share data provided is invalid : " + share);
+            // The share itself is left out of the message, so that it cannot
+            // end up in a log.
+            throw new Error("The share data provided is invalid.");
 
         },
 

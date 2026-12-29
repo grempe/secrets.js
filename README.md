@@ -89,13 +89,15 @@ The source code for this package is available on [Github](https://github.com/gre
 
 To use it in a Node.js application (Requires OpenSSL support compiled into Node):
 
-	var secrets = require('secrets.js');
+	var secrets = require('secrets.js-grempe');
 
 To use it in the browser with the global 'secrets' defined, include *secrets.js* or *secrets.min.js* in your HTML.
 
 	<script src="secrets.min.js"></script>
 
 You can also use it in the browser with an AMD module loading tool like [require.js](http://www.requirejs.org/). See the AMD loading example in the `examples` dir.
+
+From version 1.2.0 the library also loads where there is no `window` object, such as a web worker or a service worker. It uses `crypto.getRandomValues()` from the global scope there. Whatever the environment, the library throws when it is loaded if it cannot find a working random source. It never falls back to `Math.random()`.
 
 ## API
 
@@ -203,6 +205,14 @@ You can extract these attributes from a share in your possession with the `secre
 ## Note on Security
 Shamir's secret sharing scheme is "information-theoretically secure" and "perfectly secure" in that less than the requisite number of shares provide no information about the secret (i.e. knowing less than the requisite number of shares is the same as knowing none of the shares). This holds from version 1.1.1. Earlier versions never used a zero coefficient, which leaked a small amount of information with every share, see the changelog. However, because the size of each share is the same as the size of the secret (when using binary Galois fields, as secrets.js does), in practice it does leak _some_ information, namely the _size_ of the secret. Therefore, if you will be using secrets.js to share _short_ password strings (which can be brute-forced much more easily than longer ones), it would be wise to zero-pad them so that the shares do not leak information about the size of the secret. With this in mind, secrets.js will zero-pad in multiples of 128 bits by default which slightly increases the share size for small secrets in the name of added security. You can increase or decrease this padding manually by passing the `padLength` argument to `secrets.share()`.
 
+### Things the library does not do
+
+These are limits of the 1.x design. The [security policy](SECURITY.md) has the full list.
+
+* **Shares are not authenticated.** A share that has been altered, or that belongs to a different secret of the same length, combines to a wrong result without an error. Fewer shares than the threshold also give a wrong result, because a share does not record the threshold. If you need to detect this, store a hash of the secret alongside the shares and check it after combining. From version 1.2.0 `secrets.combine()` does throw when the shares have different lengths, which catches a share that was cut off.
+* **`secrets.combine()` can change the configuration.** When the shares were made with a different number of bits than the current setting, `combine()` calls `secrets.init()` with their setting. The new setting stays in effect, and a generator set with `secrets.setRNG()` is replaced by the default one.
+* **`hasCSPRNG` does not judge quality.** `secrets.getConfig().hasCSPRNG` is `true` whenever a generator is set. That includes one you supplied yourself and the `"testRandom"` generator, which is not random and must never be used outside tests.
+
 When `secrets.share()` is called with a `padLength`, the `secret` is zero-padded so that it's length is a multiple of the padLength. The second example above can be modified to use 1024-bit zero-padding, producing longer shares:
 
 	var pw = '<<PassWord123>>';
@@ -227,52 +237,60 @@ secrets.js is released under the MIT License. See the `LICENSE` file.
 
 ## Development and Testing
 
-Install [Node.js](http://nodejs.org/) first using an [Installer](http://nodejs.org/download/) or a [package manager for your OS](https://github.com/joyent/node/wiki/Installing-Node.js-via-package-manager).
+The library has no runtime dependencies. The development tools need a current Node.js LTS release. Bower and Grunt are no longer needed to work on the library.
 
-Install all development dependencies locally:
-
-	// GLOBAL
-	npm install -g bower
-	npm install -g grunt-cli
-	npm install -g uglify-js
-	npm install -g jasmine-node@2.0.0
-
-	// LOCAL
 	cd secrets.js/
 	npm install
-	bower install
-
-### Continuous Development
-
-You can run 'grunt watch' to start watching all JavaScript files and run the testing and minification Grunt tasks on every save to a file.
 
 ### Minifying
 
-The minified version of the `secrets.js` can be found in `secrets.min.js`. This file was generated using the [UglifyJS2](https://github.com/mishoo/UglifyJS2) tool and was run with `grunt`:
+The minified version of `secrets.js` is `secrets.min.js`. It is generated with [UglifyJS](https://github.com/mishoo/UglifyJS) at the version pinned in `package-lock.json`, so you can rebuild it yourself and compare it byte for byte with the published file.
 
-	grunt uglify
+	npm run build
 
-### Browser Testing with Jasmine
+To check that `secrets.min.js` is up to date, and that both files are still valid ES5:
 
-There is a [Jasmine](https://jasmine.github.io/) test suite that exercises the entire `secrets` module that can be run
-by simply opening the `SpecRunner.html` file in your browser. You can run the specs against the minified version of secrets.js by opening `SpecRunnerMinified.html`.
-
-	(On OS X)
-	open SpecRunner.html
-	open SpecRunnerMinified.html
+	npm run build:check
 
 ### Node.js Testing with Jasmine
 
-You can also run the Jasmine test suite within a Node.js instance (assumes proper install of jasmine-node as shown above).
+Run the [Jasmine](https://jasmine.github.io/) test suite against the source or against the minified build:
 
-	grunt jasmine_nodejs
+	npm test
+	npm run test:min
 
-OR
+### Browser Testing with Jasmine
 
-	jasmine-node spec/
+Run the same suite in headless Chrome, where the library uses `crypto.getRandomValues()`:
+
+	npm run test:browser
+	npm run test:browser:min
+
+To run it in a browser of your choice, start the test server and open the address it prints:
+
+	npm run serve:browser
+
+`SpecRunner.html` and `SpecRunnerMinified.html` also still work when served from the project directory after `npm install`.
+
+### Other checks
+
+	npm run smoke          # dependency-free check, also runs on old Node.js versions
+	npm run package:check  # the npm package contains only the expected files
+
+All of these run in GitHub Actions on every push and pull request to the `1.x` branch.
 
 ## Changelog
 
+* 1.2.0
+	* The library now loads where there is no `window` object, such as a web worker, a service worker or a server runtime without Node's `crypto` module. Earlier versions threw `ReferenceError: window is not defined` there while loading. The library now looks for `crypto.getRandomValues()` on `window` first, as before, and then on `self`, `globalThis` and `global`. Environments where 1.1.1 loaded choose the same generator as before.
+	* A failed `secrets.init()`, for example `secrets.init(2)`, used to leave the library unconfigured. A later `secrets.combine()` could then return a wrong secret without an error, and `secrets.share()` threw `config.rng is not a function`. The previous configuration is now kept when `init()` throws.
+	* [Behavior change] `secrets.combine()` throws `Mismatched shares: Different lengths.` when the shares do not all have the same length. Previously it returned a wrong result. This catches a share that was cut off when it was copied.
+	* A share that is not a string now gives `Invalid share : Share must be a string.` instead of a `TypeError`.
+	* The error for unparseable share data no longer includes the share.
+	* [Behavior change] `secrets.setRNG("browserCryptoGetRandomValues")` now works wherever the global scope has `crypto.getRandomValues()`, including current Node.js. Previously it threw a `ReferenceError` outside a browser page.
+	* The npm package now contains only `secrets.js`, `secrets.min.js`, the README, the license and the security policy. It no longer ships the specs, examples and build files.
+	* Development: Grunt is replaced by npm scripts, the specs run on a current Jasmine, and the suite runs in GitHub Actions on Node.js and in headless Chrome. `secrets.min.js` is built reproducibly and carries the version in its header.
+	* The share format and the shares produced are unchanged. Shares interoperate with every 1.x and 2.x version.
 * 1.1.1
 	* [Security] The Node.js random number generator assumed `crypto.randomBytes()` returns a `Buffer`. If it returned a plain `Uint8Array` (a `crypto` shim, a bundler substitution or an alternative runtime) the bytes were mis-encoded, giving biased coefficients and, for `bits` larger than 8, shares that contained parts of the secret. Bytes are now encoded explicitly and anything that is not the requested number of bytes is rejected. See https://github.com/grempe/secrets.js/issues/108
 	* The SJCL fallback returned no value when its output was all zeros, and the rest of the library then happened to treat that as a zero coefficient. It now returns the zero explicitly, so the result no longer depends on how an invalid number is handled.

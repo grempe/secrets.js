@@ -11,14 +11,17 @@ if (typeof require === "function" && typeof module === "object") {
         var fs = require("fs")
         var path = require("path")
         var nodeCrypto = require("crypto")
+        // SECRETS_JS selects the build under test, for example secrets.min.js.
         var src = fs.readFileSync(
-            path.join(__dirname, "..", "secrets.js"),
+            path.join(__dirname, "..", process.env.SECRETS_JS || "secrets.js"),
             "utf8"
         )
         var invalid = "Random number generator returned invalid data."
 
         // Evaluate secrets.js as a CommonJS module whose require("crypto")
-        // returns `cryptoImpl` and whose `window` is `win`.
+        // returns `cryptoImpl` and whose `window` is `win`. The other names
+        // for the global scope are hidden, so that the real global crypto
+        // object of Node.js cannot be picked up instead.
         function loadWith(cryptoImpl, win) {
             var mod = { exports: {} }
             /*eslint-disable no-new-func */
@@ -28,6 +31,9 @@ if (typeof require === "function" && typeof module === "object") {
                 "require",
                 "window",
                 "sjcl",
+                "self",
+                "globalThis",
+                "global",
                 src
             ).call(
                 {},
