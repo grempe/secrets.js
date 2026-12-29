@@ -3,7 +3,7 @@
 // @license MIT
 
 /*jslint passfail: false, bitwise: true, nomen: true, plusplus: true, todo: false, maxerr: 1000 */
-/*global define, require, module, exports, window, Uint32Array */
+/*global define, require, module, exports, window, self, global, globalThis, Uint32Array */
 
 // eslint : http://eslint.org/docs/configuring/
 /*eslint-env node, browser, jasmine */
@@ -104,6 +104,24 @@
         ]
     }
 
+    // Returns the Web Crypto object of the global scope, if there is one.
+    function globalCrypto() {
+        var scope
+
+        if (typeof globalThis === "object" && globalThis) {
+            scope = globalThis
+        } else if (typeof self === "object" && self) {
+            scope = self
+        } else if (typeof window === "object" && window) {
+            scope = window
+        } else if (typeof global === "object" && global) {
+            scope = global
+        }
+
+        // msCrypto is the name Internet Explorer 11 uses.
+        return scope ? scope.crypto || scope.msCrypto : undefined
+    }
+
     function isSetRNG() {
         if (config && config.rng && typeof config.rng === "function") {
             return true
@@ -195,6 +213,7 @@
     // Node.js support for crypto.randomBytes()
     function hasCryptoRandomBytes() {
         if (
+            crypto &&
             typeof crypto === "object" &&
             typeof crypto.randomBytes === "function"
         ) {
@@ -530,80 +549,116 @@
         return newShareString
     }
 
+    function saveState() {
+        return {
+            defaults: defaults,
+            config: config,
+            preGenPadding: preGenPadding,
+            runCSPRNGTest: runCSPRNGTest,
+            zeroRunBits: zeroRunBits,
+            CSPRNGTypes: CSPRNGTypes
+        }
+    }
+
+    function restoreState(state) {
+        defaults = state.defaults
+        config = state.config
+        preGenPadding = state.preGenPadding
+        runCSPRNGTest = state.runCSPRNGTest
+        zeroRunBits = state.zeroRunBits
+        CSPRNGTypes = state.CSPRNGTypes
+    }
+
+    // Does the work of init(). `api` is the exported object.
+    function initialize(api, bits, rngType) {
+        var logs = [],
+            exps = [],
+            x = 1,
+            primitive,
+            i
+
+        // reset all config back to initial state
+        reset()
+
+        if (
+            bits &&
+            (typeof bits !== "number" ||
+                bits % 1 !== 0 ||
+                bits < defaults.minBits ||
+                bits > defaults.maxBits)
+        ) {
+            throw new Error(
+                "Number of bits must be an integer between " +
+                    defaults.minBits +
+                    " and " +
+                    defaults.maxBits +
+                    ", inclusive."
+            )
+        }
+
+        if (rngType && CSPRNGTypes.indexOf(rngType) === -1) {
+            throw new Error("Invalid RNG type argument : '" + rngType + "'")
+        }
+
+        config.radix = defaults.radix
+        config.bits = bits || defaults.bits
+        config.size = Math.pow(2, config.bits)
+        config.maxShares = config.size - 1
+
+        // Construct the exp and log tables for multiplication.
+        primitive = defaults.primitivePolynomials[config.bits]
+
+        for (i = 0; i < config.size; i++) {
+            exps[i] = x
+            logs[x] = i
+            x = x << 1 // Left shift assignment
+            if (x >= config.size) {
+                x = x ^ primitive // Bitwise XOR assignment
+                x = x & config.maxShares // Bitwise AND assignment
+            }
+        }
+
+        config.logs = logs
+        config.exps = exps
+
+        if (rngType) {
+            api.setRNG(rngType)
+        }
+
+        if (!isSetRNG()) {
+            api.setRNG()
+        }
+
+        if (
+            !isSetRNG() ||
+            !config.bits ||
+            !config.size ||
+            !config.maxShares ||
+            !config.logs ||
+            !config.exps ||
+            config.logs.length !== config.size ||
+            config.exps.length !== config.size
+        ) {
+            throw new Error("Initialization failed.")
+        }
+    }
+
     // EXPORTED FUNCTIONS
     // //////////////////
 
     var secrets = {
         init: function(bits, rngType) {
-            var logs = [],
-                exps = [],
-                x = 1,
-                primitive,
-                i
+            var previous = saveState()
 
-            // reset all config back to initial state
-            reset()
-
-            if (
-                bits &&
-                (typeof bits !== "number" ||
-                    bits % 1 !== 0 ||
-                    bits < defaults.minBits ||
-                    bits > defaults.maxBits)
-            ) {
-                throw new Error(
-                    "Number of bits must be an integer between " +
-                        defaults.minBits +
-                        " and " +
-                        defaults.maxBits +
-                        ", inclusive."
-                )
-            }
-
-            if (rngType && CSPRNGTypes.indexOf(rngType) === -1) {
-                throw new Error("Invalid RNG type argument : '" + rngType + "'")
-            }
-
-            config.radix = defaults.radix
-            config.bits = bits || defaults.bits
-            config.size = Math.pow(2, config.bits)
-            config.maxShares = config.size - 1
-
-            // Construct the exp and log tables for multiplication.
-            primitive = defaults.primitivePolynomials[config.bits]
-
-            for (i = 0; i < config.size; i++) {
-                exps[i] = x
-                logs[x] = i
-                x = x << 1 // Left shift assignment
-                if (x >= config.size) {
-                    x = x ^ primitive // Bitwise XOR assignment
-                    x = x & config.maxShares // Bitwise AND assignment
-                }
-            }
-
-            config.logs = logs
-            config.exps = exps
-
-            if (rngType) {
-                this.setRNG(rngType)
-            }
-
-            if (!isSetRNG()) {
-                this.setRNG()
-            }
-
-            if (
-                !isSetRNG() ||
-                !config.bits ||
-                !config.size ||
-                !config.maxShares ||
-                !config.logs ||
-                !config.exps ||
-                config.logs.length !== config.size ||
-                config.exps.length !== config.size
-            ) {
-                throw new Error("Initialization failed.")
+            // If anything below throws, put back the configuration that was
+            // in place before the call. Otherwise a failed init() would leave
+            // the library half configured, and a later combine() could return
+            // a wrong result without an error.
+            try {
+                initialize(this, bits, rngType)
+            } catch (e) {
+                restoreState(previous)
+                throw e
             }
         },
 
@@ -621,7 +676,8 @@
                 share,
                 splitShare,
                 x = [],
-                y = []
+                y = [],
+                dataLength
 
             at = at || 0
 
@@ -635,6 +691,15 @@
                     throw new Error(
                         "Mismatched shares: Different bit settings."
                     )
+                }
+
+                // Shares of one secret always have the same length. A
+                // shorter one has been cut off, or belongs to another secret,
+                // and would give a wrong result without an error.
+                if (dataLength === undefined) {
+                    dataLength = share.data.length
+                } else if (share.data.length !== dataLength) {
+                    throw new Error("Mismatched shares: Different lengths.")
                 }
 
                 // Reset everything to the bit settings of the shares.
@@ -724,6 +789,10 @@
                 shareComponents
 
             // Extract the first char which represents the bits in Base 36
+            if (typeof share !== "string") {
+                throw new Error("Invalid share : Share must be a string.")
+            }
+
             bits = parseInt(share.substr(0, 1), 36)
 
             if (
@@ -773,7 +842,10 @@
                 return obj
             }
 
-            throw new Error("The share data provided is invalid : " + share)
+            // The share itself is left out of the message on purpose. Error
+            // messages end up in logs and error trackers, and a share is
+            // secret material.
+            throw new Error("The share data provided is invalid.")
         },
 
         // Set the PRNG to use. If no RNG function is supplied, pick a default using getRNG()
@@ -1119,7 +1191,8 @@
                 id = parseInt(id, config.radix)
             }
 
-            radid = id.toString(config.radix)
+            // A missing id is reported with the error below, not a TypeError.
+            radid = id === undefined || id === null ? "" : id.toString(config.radix)
 
             if (id && radid && shares && shares[0]) {
                 share = this.extractShareComponents(shares[0])
@@ -1154,6 +1227,15 @@
     }
 
     // Always initialize secrets with default settings.
+    // The module wrapper does not always hand in a usable crypto object. An
+    // AMD loader, or a bundler that treats this file as an AMD module, passes
+    // nothing. A bundler may also substitute an empty module for the Node.js
+    // "crypto" module. In those cases use the Web Crypto object of the global
+    // scope, which every current browser and runtime provides.
+    if (!hasCryptoRandomBytes() && !hasCryptoGetRandomValues()) {
+        crypto = globalCrypto()
+    }
+
     secrets.init()
 
     return secrets

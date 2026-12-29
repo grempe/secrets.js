@@ -1,6 +1,6 @@
 {
     "name": "secrets.js-grempe",
-    "version": "2.0.1",
+    "version": "2.1.0",
     "description": "Shamir's threshold secret sharing scheme for JavaScript.",
     "main": "secrets.js",
     "types": "./secrets.js.d.ts",
