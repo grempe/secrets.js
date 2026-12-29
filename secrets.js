@@ -159,6 +159,12 @@
             while (i < len || (str.length < bits)) {
                 // convert any negative nums to positive with Math.abs()
                 parsedInt = Math.abs(parseInt(arr[i], radix));
+
+                // Fail closed. Never pad the text "NaN" into the output.
+                if (isNaN(parsedInt)) {
+                    throw new Error("Random number generator returned invalid data.");
+                }
+
                 str = str + padLeft(parsedInt.toString(2), size);
                 i++;
             }
@@ -173,6 +179,40 @@
             return str;
         }
 
+        // Hex encode an array-like of exactly `expectedLength` bytes without
+        // relying on the object's own toString(). A Node.js Buffer honors
+        // toString("hex") but a plain Uint8Array ignores the argument and
+        // returns comma separated decimal text, which must never be
+        // mistaken for hex. Anything that is not a sequence of integers in
+        // the range 0..255 of the requested length is rejected.
+        function bytesToHex(bytes, expectedLength) {
+            var hex = "",
+                i,
+                b;
+
+            if (!bytes || typeof bytes !== "object" || bytes.length !== expectedLength) {
+                throw new Error("Random number generator returned invalid data.");
+            }
+
+            for (i = 0; i < expectedLength; i++) {
+                b = bytes[i];
+                if (typeof b !== "number" || b % 1 !== 0 || b < 0 || b > 255) {
+                    throw new Error("Random number generator returned invalid data.");
+                }
+                hex = hex + (b < 16 ? "0" : "") + b.toString(16);
+            }
+
+            return hex;
+        }
+
+        // construct() returns null for all zero output so the caller can
+        // draw again. A working source needs more than this many draws with
+        // probability at most 2^-128. A source that is stuck at zero would
+        // otherwise loop forever.
+        function maxDraws(bits) {
+            return Math.ceil(128 / bits) + 1;
+        }
+
         // Node.js : crypto.randomBytes()
         // Note : Node.js and crypto.randomBytes() uses the OpenSSL RAND_bytes() function for its CSPRNG.
         //        Node.js will need to have been compiled with OpenSSL for this to work.
@@ -183,6 +223,7 @@
                 bytes,
                 radix,
                 size,
+                tries = maxDraws(bits),
                 str = null;
 
             radix = 16;
@@ -190,8 +231,11 @@
             bytes = Math.ceil(bits / 8);
 
             while (str === null) {
+                if (tries-- === 0) {
+                    throw new Error("Random number generator returned invalid data.");
+                }
                 buf = crypto.randomBytes(bytes);
-                str = construct(bits, buf.toString("hex"), radix, size);
+                str = construct(bits, bytesToHex(buf, bytes), radix, size);
             }
 
             return str;
@@ -202,16 +246,25 @@
         // See : https://developer.mozilla.org/en-US/docs/Web/API/RandomSource/getRandomValues
         // Supported Browsers : http://caniuse.com/#search=crypto.getRandomValues
         function browserCryptoGetRandomValues(bits) {
-            var elems,
+            var arr,
+                elems,
                 radix,
                 size,
+                tries = maxDraws(bits),
                 str = null;
 
             radix = 10;
             size = 32;
             elems = Math.ceil(bits / 32);
             while (str === null) {
-                str = construct(bits, window.crypto.getRandomValues(new Uint32Array(elems)), radix, size);
+                if (tries-- === 0) {
+                    throw new Error("Random number generator returned invalid data.");
+                }
+                // Read from the array we allocated, not from the return
+                // value, so the element type and length are always known.
+                arr = new Uint32Array(elems);
+                window.crypto.getRandomValues(arr);
+                str = construct(bits, arr, radix, size);
             }
 
             return str;
@@ -226,16 +279,24 @@
             var elems,
                 radix,
                 size,
+                tries = maxDraws(bits),
                 str = null;
 
             radix = 10;
             size = 32;
             elems = Math.ceil(bits / 32);
 
-            if(sjcl.random.isReady(sjclParanoia)) {
-                str = construct(bits, sjcl.random.randomWords(elems, sjclParanoia), radix, size);
-            } else {
+            if(!sjcl.random.isReady(sjclParanoia)) {
                 throw new Error("SJCL isn't finished seeding the RNG yet.");
+            }
+
+            // Draw again on all zero output, as the other generators do.
+            // Returning null here became a NaN coefficient.
+            while (str === null) {
+                if (tries-- === 0) {
+                    throw new Error("Random number generator returned invalid data.");
+                }
+                str = construct(bits, sjcl.random.randomWords(elems, sjclParanoia), radix, size);
             }
 
             return str;
@@ -385,6 +446,19 @@
     // for a `config.bits`-length secret (NOT an arbitrary length)
     // Note: no error-checking at this stage! If `secret` is NOT
     // a NUMBER less than 2^bits-1, the output will be incorrect!
+    // Returns `bits` random binary digits from the configured RNG, throwing if
+    // the RNG returns anything else. Every coefficient goes through this check
+    // because an unparseable coefficient would make shares equal the secret.
+    function checkedRandomBits(bits) {
+        var str = config.rng(bits);
+
+        if (typeof str !== "string" || str.length !== bits || !/^[01]+$/.test(str)) {
+            throw new Error("Random number generator returned invalid data.");
+        }
+
+        return str;
+    }
+
     function getShares(secret, numShares, threshold) {
         var shares = [],
             coeffs = [secret],
@@ -392,7 +466,7 @@
             len;
 
         for (i = 1; i < threshold; i++) {
-            coeffs[i] = parseInt(config.rng(config.bits), 2);
+            coeffs[i] = parseInt(checkedRandomBits(config.bits), 2);
         }
 
         for (i = 1, len = numShares + 1; i < len; i++) {
@@ -617,7 +691,9 @@
         // Set the PRNG to use. If no RNG function is supplied, pick a default using getRNG()
         setRNG: function (rng) {
 
-            var errPrefix = "Random number generator is invalid ",
+            var i,
+                out,
+                errPrefix = "Random number generator is invalid ",
                 errSuffix = " Supply an CSPRNG of the form function(bits){} that returns a string containing 'bits' number of random 1's and 0's.";
 
             if (rng && typeof rng === "string" && CSPRNGTypes.indexOf(rng) === -1) {
@@ -642,20 +718,35 @@
                     throw new Error(errPrefix + "(Not a function)." + errSuffix);
                 }
 
-                if (rng && typeof rng(config.bits) !== "string") {
-                    throw new Error(errPrefix + "(Output is not a string)." + errSuffix);
-                }
+                if (rng) {
+                    out = rng(config.bits);
 
-                if (rng && !parseInt(rng(config.bits), 2)) {
-                    throw new Error(errPrefix + "(Binary string output not parseable to an Integer)." + errSuffix);
-                }
+                    if (typeof out !== "string") {
+                        throw new Error(errPrefix + "(Output is not a string)." + errSuffix);
+                    }
 
-                if (rng && rng(config.bits).length > config.bits) {
-                    throw new Error(errPrefix + "(Output length is greater than config.bits)." + errSuffix);
-                }
+                    if (!/^[01]+$/.test(out)) {
+                        throw new Error(errPrefix + "(Binary string output not parseable to an Integer)." + errSuffix);
+                    }
 
-                if (rng && rng(config.bits).length < config.bits) {
-                    throw new Error(errPrefix + "(Output length is less than config.bits)." + errSuffix);
+                    if (out.length > config.bits) {
+                        throw new Error(errPrefix + "(Output length is greater than config.bits)." + errSuffix);
+                    }
+
+                    if (out.length < config.bits) {
+                        throw new Error(errPrefix + "(Output length is less than config.bits)." + errSuffix);
+                    }
+
+                    // A working RNG returns all zeros for 128 bits in a row
+                    // with probability 2^-128. A stuck one does it every
+                    // time, and all zero coefficients make every share
+                    // equal the secret.
+                    for (i = config.bits; !/1/.test(out); i += config.bits) {
+                        if (i >= 128) {
+                            throw new Error(errPrefix + "(Output is always zero)." + errSuffix);
+                        }
+                        out = rng(config.bits);
+                    }
                 }
 
             }
@@ -738,6 +829,7 @@
 
         // Generates a random bits-length number string using the PRNG
         random: function (bits) {
+            var str;
 
             if (typeof bits !== "number" || bits % 1 !== 0 || bits < 2 || bits > 65536) {
                 throw new Error("Number of bits must be an Integer between 1 and 65536.");
@@ -747,7 +839,13 @@
                 throw new Error("SJCL isn't finished seeding the RNG yet. Needs new entropy added or more mouse movement.");
             }
 
-            return bin2hex(config.rng(bits));
+            str = config.rng(bits);
+
+            if (typeof str !== "string" || !/^[01]+$/.test(str)) {
+                throw new Error("Random number generator returned invalid data.");
+            }
+
+            return bin2hex(str);
         },
 
         // Divides a `secret` number String str expressed in radix `inputRadix` (optional, default 16)

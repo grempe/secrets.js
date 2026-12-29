@@ -273,6 +273,15 @@ OR
 
 ## Changelog
 
+* 1.1.1
+	* [Security] The Node.js random number generator assumed `crypto.randomBytes()` returns a `Buffer`. If it returned a plain `Uint8Array` (a `crypto` shim, a bundler substitution or an alternative runtime) the bytes were mis-encoded, giving biased coefficients and, for `bits` larger than 8, shares that contained parts of the secret. Bytes are now encoded explicitly and anything that is not the requested number of bytes is rejected. See https://github.com/grempe/secrets.js/issues/108
+	* [Security] The SJCL fallback returned no value when its output was all zeros. About one coefficient in 256 (at 8 bits) was then unusable, and the matching part of each share could equal the secret. It now draws again, as the other generators do.
+	* [Security] Every random coefficient is validated before use. The library throws `Random number generator returned invalid data.` instead of continuing with output that is not a string of exactly `bits` binary digits.
+	* [Security] The built-in generators throw instead of looping forever when their source only returns zeros.
+	* The `setRNG()` self-test requires strictly binary output, no longer rejects a uniform RNG that happens to return zero, and rejects an RNG that only returns zeros.
+	* [Behavior change] In an environment where the random source does not return bytes, the library now throws when it is loaded. Previously it loaded and produced weak shares.
+	* [Behavior change] A custom RNG that returns fewer than `bits` characters now makes `share()` throw.
+	* The share format is unchanged. Shares interoperate with 1.1.0 and 2.0.0.
 * 1.1.0
 	* Added `grunt watch` task to auto-run tests and minification on every JavaScript file save.
 	* Minified file now contains name, version and author comments automatically.
