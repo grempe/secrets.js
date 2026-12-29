@@ -200,6 +200,23 @@ describe("Robustness", function() {
             ).toEqual(key)
         })
 
+        it("throws when shares from two splits of one secret have the same id", function() {
+            // Each call to share() uses new random coefficients, so its
+            // shares only combine with each other. Up to 2.0.1 and 1.1.1
+            // this returned the key when the first split came first.
+            var message = "Mismatched shares: Different data for the same id.",
+                first = secrets.share(key, 5, 3),
+                second = secrets.share(key, 5, 3)
+
+            expect(function() {
+                secrets.combine(first.slice(0, 3).concat(second.slice(0, 3)))
+            }).toThrowError(message)
+
+            expect(function() {
+                secrets.combine(first.concat([second[0]]))
+            }).toThrowError(message)
+        })
+
         it("throws when two shares have the same id and different data", function() {
             var message = "Mismatched shares: Different data for the same id.",
                 shares = secrets.share(key, 5, 3),
