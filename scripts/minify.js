@@ -31,7 +31,11 @@ var banner =
     pkg.version +
     " | MIT License | " +
     pkg.homepage +
-    " */"
+    " */\n" +
+    // The 1.x minified file has always carried these lines.
+    "// @preserve author Alexander Stetsyuk\n" +
+    "// @preserve author Glenn Rempe <glenn@rempe.us>\n" +
+    "// @license MIT"
 
 function assertES5(name, code) {
     try {
@@ -48,8 +52,6 @@ assertES5("secrets.js", src)
 // `ie` keeps the output compatible with old browsers. Without it uglify-js
 // rewrites some functions as arrow functions.
 var result = UglifyJS.minify(src, {
-    compress: true,
-    mangle: true,
     ie: true,
     output: { preamble: banner }
 })
