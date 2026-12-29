@@ -678,7 +678,10 @@
                 x = [],
                 y = [],
                 data = [],
-                dataLength
+                digits,
+                longest = 0,
+                shortest,
+                significant = 0
 
             at = at || 0
 
@@ -694,13 +697,20 @@
                     )
                 }
 
-                // Shares of one secret always have the same length. A
-                // shorter one has been cut off, or belongs to another secret,
-                // and would give a wrong result without an error.
-                if (dataLength === undefined) {
-                    dataLength = share.data.length
-                } else if (share.data.length !== dataLength) {
-                    throw new Error("Mismatched shares: Different lengths.")
+                // Note how long the shares are, with and without the zeros
+                // at the front. The lengths are compared after the loop.
+                digits = share.data.replace(/^0+/, "").toLowerCase()
+
+                if (shortest === undefined || share.data.length < shortest) {
+                    shortest = share.data.length
+                }
+
+                if (share.data.length > longest) {
+                    longest = share.data.length
+                }
+
+                if (digits.length > significant) {
+                    significant = digits.length
                 }
 
                 // Reset everything to the bit settings of the shares.
@@ -740,15 +750,13 @@
                 //
                 if (x.indexOf(share.id) === -1) {
                     x.push(share.id)
-                    data.push(share.data.toLowerCase())
+                    data.push(digits)
                     splitShare = splitNumStringToIntArray(hex2bin(share.data))
                     for (j = 0, len2 = splitShare.length; j < len2; j++) {
                         y[j] = y[j] || []
                         y[j][x.length - 1] = splitShare[j]
                     }
-                } else if (
-                    data[x.indexOf(share.id)] !== share.data.toLowerCase()
-                ) {
+                } else if (data[x.indexOf(share.id)] !== digits) {
                     // The same share given twice is fine. Two shares with one
                     // id and different data cannot both belong to the secret,
                     // and which of them was used depended on their order.
@@ -756,6 +764,22 @@
                         "Mismatched shares: Different data for the same id."
                     )
                 }
+            }
+
+            // Shares of one secret hold the same number of digits. If they
+            // do not, a share was cut off or belongs to another secret, and
+            // the result would be wrong without an error.
+            //
+            // When the number of bits is a multiple of 4, the shares of a
+            // secret always have exactly the same length. For the other
+            // settings newShare() can add zeros at the front of a share, so
+            // there a share may be longer than the shortest one as long as
+            // its extra digits are all zeros.
+            if (
+                significant > shortest ||
+                (setBits % 4 === 0 && longest !== shortest)
+            ) {
+                throw new Error("Mismatched shares: Different lengths.")
             }
 
             // Extract the secret from the 'rotated' share data and return a
@@ -800,7 +824,11 @@
                 shareComponents
 
             // Extract the first char which represents the bits in Base 36
-            if (typeof share !== "string") {
+            // A String object is accepted, as it always was.
+            if (
+                typeof share !== "string" &&
+                Object.prototype.toString.call(share) !== "[object String]"
+            ) {
                 throw new Error("Invalid share : Share must be a string.")
             }
 

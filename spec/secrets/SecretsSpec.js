@@ -480,9 +480,10 @@ describe("Secrets", function() {
         })
 
         it("unless given a share of another secret that has a different length", function() {
+            // A shorter secret, again with an id (11) that is not in use.
             var cheaterKey = secrets.random(10)
-            var cheaterShares = secrets.share(cheaterKey, 3, 2)
-            shares.push(cheaterShares[0])
+            var cheaterShares = secrets.share(cheaterKey, 11, 2)
+            shares.push(cheaterShares[10])
 
             expect(function() {
                 secrets.combine(shares)
@@ -499,6 +500,14 @@ describe("Secrets", function() {
 
             expect(function() {
                 secrets.combine([cheaterShares[0]].concat(shares))
+            }).toThrowError("Mismatched shares: Different data for the same id.")
+
+            // This is the input of the spec that was disabled from 2015 to
+            // 2026: a share of a shorter secret with id 1.
+            cheaterShares = secrets.share(secrets.random(10), 3, 2)
+
+            expect(function() {
+                secrets.combine(shares.concat([cheaterShares[0]]))
             }).toThrowError("Mismatched shares: Different data for the same id.")
         })
 

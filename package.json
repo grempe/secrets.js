@@ -11,9 +11,6 @@
         "secrets.js.d.ts",
         "SECURITY.md"
     ],
-    "directories": {
-        "example": "examples"
-    },
     "devDependencies": {
         "acorn": "^8.19.2",
         "jasmine": "^7.1.0",

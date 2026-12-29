@@ -109,6 +109,78 @@ describe("Robustness", function() {
             }).toThrowError("Mismatched shares: Different lengths.")
         })
 
+        it("accepts every share that newShare() makes, at every bits setting", function() {
+            // newShare() can return a share that is longer than the shares
+            // it was made from, with zeros at the front. This happens when
+            // the number of bits is not a multiple of 4.
+            var bits, shares, first, second, third, again, sets, i
+
+            for (bits = 3; bits <= 20; bits++) {
+                secrets.init(bits)
+                shares = secrets.share(key, 4, 2)
+                first = secrets.newShare(5, shares)
+                second = secrets.newShare(6, [shares[0], first])
+                third = secrets.newShare(7, [first, second])
+                again = secrets.newShare(1, [shares[1], second])
+                sets = [
+                    [shares[0], first],
+                    [first, second],
+                    [second, third],
+                    [shares[3], third],
+                    [again, shares[2]],
+                    [shares[0], again, third],
+                    shares.concat([first, second, third, again])
+                ]
+
+                for (i = 0; i < sets.length; i++) {
+                    expect(secrets.combine(sets[i])).toEqual(key)
+                }
+            }
+        })
+
+        it("accepts extra zeros at the front of a share when bits is not a multiple of 4", function() {
+            var shares, padded
+
+            secrets.init(10)
+            shares = secrets.share(key, 5, 3)
+            // One character for the bits, three for the id, then the data.
+            padded = shares[1].slice(0, 4) + "0000" + shares[1].slice(4)
+
+            expect(secrets.combine([shares[0], padded, shares[2]])).toEqual(key)
+            // The same share, with and without the extra zeros.
+            expect(
+                secrets.combine([shares[0], shares[1], padded, shares[2]])
+            ).toEqual(key)
+        })
+
+        it("throws for any difference in length when bits is a multiple of 4", function() {
+            var message = "Mismatched shares: Different lengths.",
+                settings = [4, 8, 12, 16, 20],
+                check = function(list) {
+                    expect(function() {
+                        secrets.combine(list)
+                    }).toThrowError(message)
+                },
+                shares,
+                start,
+                i
+
+            for (i = 0; i < settings.length; i++) {
+                secrets.init(settings[i])
+                shares = secrets.share(key, 5, 3)
+                // Where the data starts: after the bits and the id.
+                start = 1 + secrets.getConfig().maxShares.toString(16).length
+
+                // One digit lost at the end, with three shares and with two.
+                check([shares[0], shares[1].slice(0, -1), shares[2]])
+                check([shares[3].slice(0, -1), shares[4]])
+                // One digit lost at the front.
+                check([shares[0], shares[1].slice(0, start) + shares[1].slice(start + 1), shares[2]])
+                // One zero added at the front.
+                check([shares[0], shares[1].slice(0, start) + "0" + shares[1].slice(start), shares[2]])
+            }
+        })
+
         it("still accepts the same share more than once", function() {
             var shares = secrets.share(key, 5, 3)
 
@@ -154,8 +226,36 @@ describe("Robustness", function() {
             }).toThrowError(message)
         })
 
+        it("accepts a share given as a String object", function() {
+            var shares = secrets.share(key, 5, 3)
+
+            /*eslint-disable no-new-wrappers */
+            expect(
+                secrets.combine([
+                    new String(shares[0]),
+                    shares[1],
+                    new String(shares[2])
+                ])
+            ).toEqual(key)
+            expect(
+                secrets.extractShareComponents(new String(shares[1])).id
+            ).toEqual(2)
+            /*eslint-enable no-new-wrappers */
+        })
+
+        it("combines shares made with another bits setting, and keeps that setting", function() {
+            var shares
+
+            secrets.init(10)
+            shares = secrets.share(key, 5, 3)
+            secrets.init(8)
+
+            expect(secrets.combine(shares.slice(1, 4))).toEqual(key)
+            expect(secrets.getConfig().bits).toEqual(10)
+        })
+
         it("throws a clear error for a share that is not a string", function() {
-            var values = [42, null, undefined, {}, ["801ab"]],
+            var values = [42, null, undefined, {}, ["801ab"], true],
                 i
 
             for (i = 0; i < values.length; i++) {

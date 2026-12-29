@@ -133,7 +133,7 @@ You can also use it in the browser with an AMD module loading tool like [require
 
 ### Bundlers
 
-From version 2.1.0 the library loads in applications built with webpack, Vite, Rollup, esbuild and similar tools:
+From version 2.1.0 the library loads in a browser bundle:
 
 ```javascript
 import secrets from "secrets.js-grempe"
@@ -141,9 +141,15 @@ import secrets from "secrets.js-grempe"
 
 In a browser bundle there is no Node.js `crypto` module, so the library uses `crypto.getRandomValues()` from the global scope. Nothing needs to be polyfilled.
 
-- webpack and Vite need no configuration. Vite prints a notice that `crypto` was externalized, which is expected.
-- esbuild and Rollup stop with an error about resolving `crypto` unless you tell them to leave it out, for example with `"browser": { "crypto": false }` in your application's `package.json`.
-- React Native has no global `crypto.getRandomValues()` unless you install a polyfill such as `react-native-get-random-values`, or map `crypto` to a module that provides `randomBytes()`.
+The library asks for Node's module with `require("crypto")`, and bundlers differ in what they do with that. These setups were tested with version 2.1.0:
+
+- webpack 5 and Vite need no configuration. Vite prints a notice that `crypto` was externalized, which is expected.
+- esbuild stops with `Could not resolve "crypto"`. Add `"browser": { "crypto": false }` to your application's `package.json`, or pass `--alias:crypto=./empty.js`, where `empty.js` is a module that exports nothing. Do not use `--external:crypto`: the bundle then builds, and fails when it runs.
+- Rollup, with `@rollup/plugin-node-resolve` and `@rollup/plugin-commonjs`, warns about an unresolved dependency and writes a bundle that fails when it runs. Map `crypto` to an empty module with `@rollup/plugin-alias`. The `browser` setting in your application's `package.json` has no effect in Rollup.
+
+React Native has not been tested. Its bundler has to be able to resolve `crypto` when it builds, and the application needs a `crypto.getRandomValues()` polyfill such as `react-native-get-random-values`.
+
+The file is not an ES module. In a browser, load it with a plain `<script>` tag or through a bundler; `<script type="module">` and a native `import` of the file do not work.
 
 Whatever the environment, the library throws when it is loaded if it cannot find a working random source. It never falls back to `Math.random()`.
 
@@ -266,14 +272,6 @@ You can extract these attributes from a share in your possession with the `secre
 
 Shamir's secret sharing scheme is "information-theoretically secure" and "perfectly secure" in that less than the requisite number of shares provide no information about the secret (i.e. knowing less than the requisite number of shares is the same as knowing none of the shares). This holds from version 2.0.1. Earlier versions never used a zero coefficient, which leaked a small amount of information with every share, see the changelog. However, because the size of each share is the same as the size of the secret (when using binary Galois fields, as secrets.js does), in practice it does leak _some_ information, namely the _size_ of the secret. Therefore, if you will be using secrets.js to share _short_ password strings (which can be brute-forced much more easily than longer ones), it would be wise to zero-pad them so that the shares do not leak information about the size of the secret. With this in mind, secrets.js will zero-pad in multiples of 128 bits by default which slightly increases the share size for small secrets in the name of added security. You can increase or decrease this padding manually by passing the `padLength` argument to `secrets.share()`.
 
-### Things the library does not do
-
-These are limits of the 1.x and 2.x design. The [security policy](SECURITY.md) has the full list.
-
-- **Shares are not authenticated.** A share that has been altered, or that belongs to a different secret of the same length, combines to a wrong result without an error. Fewer shares than the threshold also give a wrong result, because a share does not record the threshold. If you need to detect this, store a hash of the secret alongside the shares and check it after combining. From version 2.1.0 `secrets.combine()` does throw in two cases it can recognise: when the shares have different lengths, which catches a share that was cut off, and when two shares have the same id but different data.
-- **`secrets.combine()` can change the configuration.** When the shares were made with a different number of bits than the current setting, `combine()` calls `secrets.init()` with their setting. The new setting stays in effect, and a generator set with `secrets.setRNG()` is replaced by the default one.
-- **`hasCSPRNG` does not judge quality.** `secrets.getConfig().hasCSPRNG` is `true` whenever a generator is set. That includes one you supplied yourself and the `"testRandom"` generator, which is not random and must never be used outside tests.
-
 When `secrets.share()` is called with a `padLength`, the `secret` is zero-padded so that it's length is a multiple of the padLength. The second example above can be modified to use 1024-bit zero-padding, producing longer shares:
 
 ```javascript
@@ -295,6 +293,14 @@ console.log(comb === pw) // => true
 ```
 
 There is a [workbook containing some additional padding examples](https://github.com/grempe/secrets.js/blob/main/examples/padding.js).
+
+### Things the library does not do
+
+These are limits of the 1.x and 2.x design. The [security policy](SECURITY.md) has the full list.
+
+- **Shares are not authenticated.** A share that has been altered, or that belongs to a different secret of the same length, combines to a wrong result without an error. Fewer shares than the threshold also give a wrong result, because a share does not record the threshold. If you need to detect this, store a hash of the secret alongside the shares and check it after combining. From version 2.1.0 `secrets.combine()` does throw in two cases it can recognise: when the lengths of the shares show that they cannot all belong to one secret, which catches a share that was cut off, and when two shares have the same id but different data.
+- **`secrets.combine()` can change the configuration.** When the shares were made with a different number of bits than the current setting, `combine()` calls `secrets.init()` with their setting. The new setting stays in effect, and a generator set with `secrets.setRNG()` is replaced by the default one.
+- **`hasCSPRNG` does not judge quality.** `secrets.getConfig().hasCSPRNG` is `true` whenever a generator is set. That includes one you supplied yourself and the `"testRandom"` generator, which is not random and must never be used outside tests.
 
 ## License
 
@@ -356,18 +362,17 @@ npm run smoke          # dependency-free check, also runs on old Node.js version
 npm run package:check  # the npm package contains only the expected files
 ```
 
-All of these run in GitHub Actions on every push and pull request.
+All of these run in GitHub Actions on every push to `main` and on every pull request.
 
 ## Changelog
 
 - 2.1.0
 
-  - The library now loads when bundled with webpack, Vite and other tools, and under AMD loaders such as RequireJS. In those environments version 2.0.x threw `Initialization failed.` when it was loaded, because the module wrapper handed it no `crypto` object. It now falls back to the `crypto` object of the global scope. Environments where 2.0.x already worked are not affected: a working `crypto` module from `require()` is still preferred. See [issue 20](https://github.com/grempe/secrets.js/issues/20).
+  - The library now loads when bundled with webpack, Vite and other tools (see [Bundlers](#bundlers)), and under AMD loaders such as RequireJS. In those environments version 2.0.x threw `Initialization failed.` when it was loaded, because the module wrapper handed it no `crypto` object. It now falls back to the `crypto` object of the global scope. Environments where 2.0.x already worked are not affected: a working `crypto` module from `require()` is still preferred. See [issue 20](https://github.com/grempe/secrets.js/issues/20).
   - A failed `secrets.init()`, for example `secrets.init(2)`, used to leave the library unconfigured. A later `secrets.combine()` could then return a wrong secret without an error, and `secrets.share()` threw `config.rng is not a function`. The previous configuration is now kept when `init()` throws.
-  - [Behavior change] `secrets.combine()` throws `Mismatched shares: Different lengths.` when the shares do not all have the same length. Previously it returned a wrong result. This catches a share that was cut off when it was copied.
-  - [Behavior change] `secrets.combine()` throws `Mismatched shares: Different data for the same id.` when two shares have the same id but different data. Previously it used whichever of the two came first, so the result depended on the order of the shares. The same share given more than once is still accepted.
+  - [Behavior change] `secrets.combine()` throws `Mismatched shares: Different lengths.` when the lengths of the shares show that they cannot all belong to one secret. Previously such shares were combined anyway and gave a wrong result without an error. At the default 8 bits, and at every other setting that is a multiple of 4, all shares must have exactly the same length, so a share that was cut off when it was copied is always caught. At the other settings `secrets.newShare()` can add zeros at the front of a share. There a share may be longer than the shortest one if its extra digits are all zeros, and a cut-off share is caught in most cases but not all. Every share the library has ever made is still accepted. A share whose leading zeros were removed by hand is refused, because it cannot be told apart from one that was cut off.
+  - [Behavior change] `secrets.combine()` throws `Mismatched shares: Different data for the same id.` when two shares have the same id but different data. Previously it used whichever of the two came first, so the result depended on the order of the shares. The same share given more than once is still accepted, in upper or lower case.
   - A share that is not a string now gives `Invalid share : Share must be a string.` instead of a `TypeError`. `secrets.newShare()` with a missing id gives its documented error instead of a `TypeError`.
-  - The error for unparseable share data no longer includes the share.
   - Type declarations: the arguments of `init()` are optional, `setRNG()` accepts a function and returns a boolean, and `newShare()` accepts a string id.
   - The npm package now contains only `secrets.js`, `secrets.min.js`, the type declarations, `README.md`, `LICENSE` and `SECURITY.md`. The tests, examples and audit report are no longer installed. They remain in the repository.
   - `secrets.min.js` is built by `npm run build` with a pinned minifier and can be reproduced byte for byte. Its banner carries the version instead of the build date.
