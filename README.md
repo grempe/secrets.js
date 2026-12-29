@@ -1,6 +1,15 @@
 secrets.js
 ==========
 
+> **The 1.x line is deprecated. Please upgrade to the current release.**
+>
+> Version 1.2.0 is the last planned 1.x release. It exists so that applications which cannot upgrade yet still get the security fixes. From here on the 1.x line gets fixes for serious security problems only: no new features and no other bug fixes.
+>
+> The current release is the 2.x line: `npm install secrets.js-grempe@latest`
+>
+> Most applications need no code changes. 2.x has the same functions, the same arguments and the same share format, and shares made with either line can be combined with the other. [Upgrading to 2.x](#upgrading-to-2x) lists the few differences.
+
+- [Upgrading to 2.x](#upgrading-to-2x)
 - [What is it?](#what-is-it)
 - [Examples](#examples)
 - [Installation and usage](#installation-and-usage)
@@ -11,6 +20,26 @@ secrets.js
 - [Development and Testing](#development-and-testing)
 - [Changelog](#changelog)
 - [Possible future enhancements](#possible-future-enhancements)
+
+## Upgrading to 2.x
+
+The 1.x line is deprecated, and the [2.x line](https://github.com/grempe/secrets.js) is the current release. To upgrade:
+
+	npm install secrets.js-grempe@latest
+
+What stays the same:
+
+* The ten public functions, their arguments and what they return.
+* The share format. Shares made with 1.x can be combined with 2.x, and shares made with 2.x can be combined with 1.x.
+* The file names `secrets.js` and `secrets.min.js`, and the three ways to load them: `require()`, an AMD loader (2.1.0 or later), or a `<script>` tag that defines the global `secrets`.
+
+What is different in 2.x:
+
+* The SJCL fallback random number generator is gone. `"browserSJCLRandom"` is no longer accepted by `secrets.init()` or `secrets.setRNG()`, and a browser must provide `crypto.getRandomValues()`. Every current browser does.
+* Bower is no longer supported. Install from npm.
+* TypeScript type declarations are included.
+
+If something stops you from upgrading, please [open an issue](https://github.com/grempe/secrets.js/issues) and say what it is.
 
 ## What is it?
 secrets.js is an implementation of [Shamir's threshold secret sharing scheme](http://en.wikipedia.org/wiki/Shamir's_Secret_Sharing) in JavaScript, for Node.js and browsers with both Global variable and AMD module loading support.
