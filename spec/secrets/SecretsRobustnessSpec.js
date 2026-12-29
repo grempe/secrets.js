@@ -115,6 +115,43 @@ describe("Robustness", function() {
             expect(
                 secrets.combine([shares[0], shares[0], shares[1], shares[2]])
             ).toEqual(key)
+
+            // Hex digits may be written in either case.
+            expect(
+                secrets.combine([
+                    shares[0],
+                    shares[1],
+                    shares[0].toUpperCase(),
+                    shares[2],
+                    shares[1].toUpperCase()
+                ])
+            ).toEqual(key)
+        })
+
+        it("throws when two shares have the same id and different data", function() {
+            var message = "Mismatched shares: Different data for the same id.",
+                shares = secrets.share(key, 5, 3),
+                other = secrets.share(secrets.random(128), 5, 3),
+                last = shares[1].slice(-1),
+                altered = shares[1].slice(0, -1) + (last === "0" ? "1" : "0")
+
+            // A share of another secret, whichever of the two comes first.
+            expect(function() {
+                secrets.combine(shares.concat([other[0]]))
+            }).toThrowError(message)
+
+            expect(function() {
+                secrets.combine([other[0]].concat(shares))
+            }).toThrowError(message)
+
+            // A copy of a share with one digit changed.
+            expect(function() {
+                secrets.combine([shares[0], shares[1], shares[2], altered])
+            }).toThrowError(message)
+
+            expect(function() {
+                secrets.newShare(9, [shares[0], altered, shares[1], shares[2]])
+            }).toThrowError(message)
         })
 
         it("throws a clear error for a share that is not a string", function() {

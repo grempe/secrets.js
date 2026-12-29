@@ -464,10 +464,9 @@ describe("Secrets", function() {
         })
 
         // Shares carry no checksum, so combine() can only recognise a share
-        // of another secret when its shape gives it away. The next two specs
-        // pin down both outcomes. A third case is not asserted here: a share
-        // that reuses the id of a genuine share is treated as a duplicate,
-        // and combine() keeps whichever of the two it is given first.
+        // of another secret when its shape gives it away: a different length,
+        // or an id that another share in the set already has. The next three
+        // specs pin down what is and is not detected.
         // See "Things the library does not do" in the README.
         it("unless given a share which was not part of the original set of shares", function() {
             // Another secret of the same size, split into enough shares to
@@ -488,6 +487,19 @@ describe("Secrets", function() {
             expect(function() {
                 secrets.combine(shares)
             }).toThrowError("Mismatched shares: Different lengths.")
+        })
+
+        it("unless given a share of another secret that reuses the id of one of the shares", function() {
+            var cheaterKey = key.slice(0, -1) + (key.slice(-1) === "0" ? "1" : "0")
+            var cheaterShares = secrets.share(cheaterKey, numShares, threshold)
+
+            expect(function() {
+                secrets.combine(shares.concat([cheaterShares[0]]))
+            }).toThrowError("Mismatched shares: Different data for the same id.")
+
+            expect(function() {
+                secrets.combine([cheaterShares[0]].concat(shares))
+            }).toThrowError("Mismatched shares: Different data for the same id.")
         })
 
         it("unless given a malformed share", function() {

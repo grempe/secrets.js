@@ -677,6 +677,7 @@
                 splitShare,
                 x = [],
                 y = [],
+                data = [],
                 dataLength
 
             at = at || 0
@@ -739,11 +740,21 @@
                 //
                 if (x.indexOf(share.id) === -1) {
                     x.push(share.id)
+                    data.push(share.data.toLowerCase())
                     splitShare = splitNumStringToIntArray(hex2bin(share.data))
                     for (j = 0, len2 = splitShare.length; j < len2; j++) {
                         y[j] = y[j] || []
                         y[j][x.length - 1] = splitShare[j]
                     }
+                } else if (
+                    data[x.indexOf(share.id)] !== share.data.toLowerCase()
+                ) {
+                    // The same share given twice is fine. Two shares with one
+                    // id and different data cannot both belong to the secret,
+                    // and which of them was used depended on their order.
+                    throw new Error(
+                        "Mismatched shares: Different data for the same id."
+                    )
                 }
             }
 
