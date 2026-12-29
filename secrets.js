@@ -619,7 +619,8 @@
         // Array. Each share is expressed in base `inputRadix`. The output
         // is expressed in base `outputRadix'.
         combine: function (shares, at) {
-            var dataLength,
+            var data = [],
+                dataLength,
                 i,
                 idx,
                 j,
@@ -662,12 +663,22 @@
                 // and proceed if it is not found.
                 if (x.indexOf(share.id) === -1) {
                     idx = x.push(share.id) - 1;
+                    data[idx] = share.data.toLowerCase();
                     splitShare = splitNumStringToIntArray(hex2bin(share.data));
 
                     for (j = 0, len2 = splitShare.length; j < len2; j++) {
                         y[j] = y[j] || [];
                         y[j][idx] = splitShare[j];
                     }
+                } else if (
+                    data[x.indexOf(share.id)] !== share.data.toLowerCase()
+                ) {
+                    // The same share given twice is fine. Two shares with one
+                    // id and different data cannot both belong to the secret,
+                    // and which of them was used depended on their order.
+                    throw new Error(
+                        "Mismatched shares: Different data for the same id."
+                    );
                 }
 
             }
