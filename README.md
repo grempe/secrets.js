@@ -215,7 +215,7 @@ Set the pseudo-random number generator used to compute shares.
 
 secrets.js uses a PRNG in the `secrets.share()` and `secrets.random()` functions. By default, it tries to use a cryptographically strong PRNG. In Node.js this is `crypto.randomBytes()`. In browsers that support it, it is `crypto.getRandomValues()` (using typed arrays, which must be supported too).
 
-To supply your own PRNG, use `secrets.setRNG()`. It expects a Function of the form `function(bits){}`. It should compute a random integer between 1 and 2^bits-1. The output must be a String of length `bits` containing random 1's and 0's (cannot be ALL 0's). When `secrets.setRNG()` is called, it tries to check the PRNG to make sure it complies with some of these demands, but obviously it's not possible to run through all possible outputs. So make sure that it works correctly.
+To supply your own PRNG, use `secrets.setRNG()`. It expects a Function of the form `function(bits){}`. It should compute a uniformly random integer between 0 and 2^bits-1. The output must be a String of exactly `bits` characters, each a `1` or a `0`. An individual output may be all 0's, as a uniform generator will occasionally produce, but a generator that only ever returns 0's is rejected. When `secrets.setRNG()` is called, it checks the PRNG against these demands, and `secrets.share()` checks every value it draws and throws `Random number generator returned invalid data.` if one does not comply. These checks cannot tell whether the output is actually random. So make sure that it works correctly.
 
 - `rngType`: String, optional: A string that has one of the values `["nodeCryptoRandomBytes", "browserCryptoGetRandomValues"]`. Setting this will try to override the RNG that would be selected normally based on feature detection. Warning: You can specify a RNG that won't actually _work_ in your environment.
 
@@ -315,6 +315,17 @@ npm run test-browser-min
 ```
 
 ## Changelog
+
+- 2.0.1
+
+  - [Security] The Node.js random number generator assumed `crypto.randomBytes()` returns a `Buffer`. If it returned a plain `Uint8Array` (a `crypto` shim, a bundler substitution or an alternative runtime) the bytes were mis-encoded, giving biased coefficients and, for `bits` larger than 8, shares that contained parts of the secret. Bytes are now encoded explicitly and anything that is not the requested number of bytes is rejected. See [issue 108](https://github.com/grempe/secrets.js/issues/108).
+  - [Security] Every random coefficient is validated before use. The library throws `Random number generator returned invalid data.` instead of continuing with output that is not a string of exactly `bits` binary digits.
+  - [Security] The built-in generators throw instead of looping forever when their source only returns zeros.
+  - `secrets.random()` throws if the RNG returns anything other than binary digits.
+  - The `setRNG()` self-test requires strictly binary output, no longer rejects a uniform RNG that happens to return zero, and rejects an RNG that only returns zeros.
+  - [Behavior change] In an environment where the random source does not return bytes, the library now throws when it is loaded. Previously it loaded and produced weak shares. Because this happens at load, `setRNG()` cannot be used to recover there.
+  - [Behavior change] A custom RNG that returns fewer than `bits` characters now makes `share()` throw.
+  - The share format is unchanged. Shares interoperate with 1.x and 2.0.0.
 
 - 2.0.0
 
