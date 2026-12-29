@@ -8,7 +8,7 @@
 | 1.1.1 and later 1.x releases | Deprecated. Fixes for serious security problems only. Please upgrade to 2.x. |
 | 2.0.0, 1.1.0, 1.0.0 | Not supported. Please upgrade. |
 
-The 1.x and 2.x lines keep their interface and share format. Shares created by any released version can be combined by any other.
+The 1.x and 2.x lines keep their interface and share format. Shares created by any released version can be combined by any other. There is one exception: in 1.x up to 1.1.1, `secrets.newShare()` wrote the wrong id on the share when the id was 10 or more. Such a share has to be repaired before any version can use it, and the 1.2.0 changelog in the README of the `1.x` branch explains how.
 
 ## Reporting a vulnerability
 

@@ -465,6 +465,33 @@ describe("Secrets", function () {
             expect(combinedKey).toEqual(key);
         });
 
+        it("with an ID of 10 or more, labelled with that ID and usable to recover the key", function () {
+            // Up to 1.1.1 the ID was written wrongly for 10 and above. The
+            // share for ID 10 was labelled 16, and combined to a wrong secret.
+            var shares = secrets.share(key, 3, 2),
+                ids = [10, 11, 15, 16, 20, 99, 100, 200, 255, "a", "0a", "10", "ff"],
+                expected = [10, 11, 15, 16, 20, 99, 100, 200, 255, 10, 10, 16, 255],
+                newShare,
+                i;
+
+            for (i = 0; i < ids.length; i++) {
+                newShare = secrets.newShare(ids[i], shares);
+                expect(secrets.extractShareComponents(newShare).id).toEqual(expected[i]);
+                expect(secrets.combine([shares[0], newShare])).toEqual(key);
+                expect(secrets.combine([newShare, shares[1]])).toEqual(key);
+            }
+        });
+
+        it("with an ID below 10, labelled as it always was", function () {
+            var shares = secrets.share(key, 3, 2),
+                i;
+
+            for (i = 1; i <= 9; i++) {
+                expect(secrets.newShare(i, shares).slice(0, 3)).toEqual("80" + i);
+                expect(secrets.newShare(i, shares)).toEqual(secrets.newShare(String(i), shares));
+            }
+        });
+
         it("unless ID arg is < 1", function () {
             var shares = secrets.share(key, 3, 2);
             expect(function () {

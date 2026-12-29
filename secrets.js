@@ -1031,7 +1031,12 @@
 
             if (id && shares && shares[0]) {
                 share = this.extractShareComponents(shares[0]);
-                return constructPublicShareString(share.bits, id, this.combine(shares, id));
+
+                // The id is passed on as a string in the current radix, which
+                // is what constructPublicShareString() parses. Passing the
+                // number itself made it read the decimal digits as hex, so a
+                // share for id 10 was labelled as id 16 ("10" in hex).
+                return constructPublicShareString(share.bits, id.toString(config.radix), this.combine(shares, id));
             }
 
             throw new Error("Invalid 'id' or 'shares' Array argument to newShare().");
