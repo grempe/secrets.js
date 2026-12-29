@@ -215,7 +215,7 @@ Set the pseudo-random number generator used to compute shares.
 
 secrets.js uses a PRNG in the `secrets.share()` and `secrets.random()` functions. By default, it tries to use a cryptographically strong PRNG. In Node.js this is `crypto.randomBytes()`. In browsers that support it, it is `crypto.getRandomValues()` (using typed arrays, which must be supported too).
 
-To supply your own PRNG, use `secrets.setRNG()`. It expects a Function of the form `function(bits){}`. It should compute a random integer between 1 and 2^bits-1. The output must be a String of length `bits` containing random 1's and 0's (cannot be ALL 0's). When `secrets.setRNG()` is called, it tries to check the PRNG to make sure it complies with some of these demands, but obviously it's not possible to run through all possible outputs. So make sure that it works correctly.
+To supply your own PRNG, use `secrets.setRNG()`. It expects a Function of the form `function(bits){}`. It should compute a uniformly random integer between 0 and 2^bits-1. The output must be a String of exactly `bits` characters, each a `1` or a `0`. An individual output may be all 0's, as a uniform generator will occasionally produce, but a generator that only ever returns 0's is rejected. When `secrets.setRNG()` is called, it checks the PRNG against these demands, and `secrets.share()` checks every value it draws and throws `Random number generator returned invalid data.` if one does not comply. These checks cannot tell whether the output is actually random. So make sure that it works correctly.
 
 - `rngType`: String, optional: A string that has one of the values `["nodeCryptoRandomBytes", "browserCryptoGetRandomValues"]`. Setting this will try to override the RNG that would be selected normally based on feature detection. Warning: You can specify a RNG that won't actually _work_ in your environment.
 
@@ -246,7 +246,7 @@ You can extract these attributes from a share in your possession with the `secre
 
 ## Note on Security
 
-Shamir's secret sharing scheme is "information-theoretically secure" and "perfectly secure" in that less than the requisite number of shares provide no information about the secret (i.e. knowing less than the requisite number of shares is the same as knowing none of the shares). However, because the size of each share is the same as the size of the secret (when using binary Galois fields, as secrets.js does), in practice it does leak _some_ information, namely the _size_ of the secret. Therefore, if you will be using secrets.js to share _short_ password strings (which can be brute-forced much more easily than longer ones), it would be wise to zero-pad them so that the shares do not leak information about the size of the secret. With this in mind, secrets.js will zero-pad in multiples of 128 bits by default which slightly increases the share size for small secrets in the name of added security. You can increase or decrease this padding manually by passing the `padLength` argument to `secrets.share()`.
+Shamir's secret sharing scheme is "information-theoretically secure" and "perfectly secure" in that less than the requisite number of shares provide no information about the secret (i.e. knowing less than the requisite number of shares is the same as knowing none of the shares). This holds from version 2.0.1. Earlier versions never used a zero coefficient, which leaked a small amount of information with every share, see the changelog. However, because the size of each share is the same as the size of the secret (when using binary Galois fields, as secrets.js does), in practice it does leak _some_ information, namely the _size_ of the secret. Therefore, if you will be using secrets.js to share _short_ password strings (which can be brute-forced much more easily than longer ones), it would be wise to zero-pad them so that the shares do not leak information about the size of the secret. With this in mind, secrets.js will zero-pad in multiples of 128 bits by default which slightly increases the share size for small secrets in the name of added security. You can increase or decrease this padding manually by passing the `padLength` argument to `secrets.share()`.
 
 When `secrets.share()` is called with a `padLength`, the `secret` is zero-padded so that it's length is a multiple of the padLength. The second example above can be modified to use 1024-bit zero-padding, producing longer shares:
 
@@ -315,6 +315,19 @@ npm run test-browser-min
 ```
 
 ## Changelog
+
+- 2.0.1
+
+  - [Security] The Node.js random number generator assumed `crypto.randomBytes()` returns a `Buffer`. If it returned a plain `Uint8Array` (a `crypto` shim, a bundler substitution or an alternative runtime) the bytes were mis-encoded, giving biased coefficients and, for `bits` larger than 8, shares that contained parts of the secret. Bytes are now encoded explicitly and anything that is not the requested number of bytes is rejected. See [issue 108](https://github.com/grempe/secrets.js/issues/108).
+  - [Security] Every random coefficient is validated before use. The library throws `Random number generator returned invalid data.` instead of continuing with output that is not a string of exactly `bits` binary digits.
+  - [Security] Polynomial coefficients are now drawn uniformly from the whole field, including zero. The built-in generators used to discard an all zero draw and draw again, so no coefficient was ever zero. That made fewer than the threshold number of shares reveal a little about the secret: each share ruled out one possible value of each `bits`-sized part of it. A single split leaked a negligible amount. Splitting the same secret many times leaked more each time, and at the default 8 bits one share from each of about 2000 splits was enough to recover the secret (about 35 splits at 3 bits). Shares created by earlier versions are not made weaker or stronger by upgrading. See [issue 107](https://github.com/grempe/secrets.js/issues/107).
+  - As a result, part of a share can now equal the matching part of the secret, about once in 256 at 8 bits for a threshold of 2. This is expected and reveals nothing, because a share that could never equal the secret is what leaked information before.
+  - [Security] A random source that only returns zeros is rejected when the library loads, instead of looping forever. If a source starts returning only zeros later, `share()` and `random()` throw once 128 zero bits have been drawn in a row. With the default padding that is before `share()` returns anything.
+  - `secrets.random()` throws if the RNG returns anything other than binary digits.
+  - The `setRNG()` self-test requires strictly binary output, no longer rejects a uniform RNG that happens to return zero, and rejects an RNG that only returns zeros.
+  - [Behavior change] In an environment where the random source does not return bytes, the library now throws when it is loaded. Previously it loaded and produced weak shares. Because this happens at load, `setRNG()` cannot be used to recover there.
+  - [Behavior change] A custom RNG that returns fewer than `bits` characters now makes `share()` throw.
+  - The share format is unchanged. Shares interoperate with 1.x and 2.0.0.
 
 - 2.0.0
 
