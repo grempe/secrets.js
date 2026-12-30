@@ -176,11 +176,11 @@ describe("combine", () => {
     describe("refuses too few shares", () => {
         it("of a set that shows its threshold, with the number needed and the number given", () => {
             expect(refusal(() => combine([shown[0], shown[4]] as string[]))).toEqual({
-                message: "the shares say that 3 are needed, and 2 different ones were given",
+                message: "the shares say that 3 are needed, and the number of different shares given is 2",
                 properties: { code: "ERR_TOO_FEW_SHARES", needed: 3, given: 2 },
             })
             expect(refusal(() => combine([shown[2]] as string[]))).toEqual({
-                message: "the shares say that 3 are needed, and 1 different ones were given",
+                message: "the shares say that 3 are needed, and the number of different shares given is 1",
                 properties: { code: "ERR_TOO_FEW_SHARES", needed: 3, given: 1 },
             })
             // Repeats are not counted.

@@ -231,7 +231,7 @@ function load(shares: unknown): Uint8Array[] {
     if (different < shown) {
         throw new SecretsError(
             "ERR_TOO_FEW_SHARES",
-            `the shares say that ${shown} are needed, and ${different} different ones were given`,
+            `the shares say that ${shown} are needed, and the number of different shares given is ${different}`,
             { needed: shown, given: different },
         )
     }
