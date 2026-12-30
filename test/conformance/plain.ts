@@ -13,6 +13,7 @@
 // failing exit status.
 import * as main from "../../src/index.ts"
 import * as legacy from "../../src/legacy.ts"
+import { checkArithmetic } from "./arithmetic.ts"
 import { summarize } from "./vectors.ts"
 
 // Hermes has print() and no console.
@@ -24,8 +25,13 @@ if (!(error instanceof Error) || error.code !== "ERR_COMBINE_FAILED" || error.in
     throw new Error("SecretsError does not work on this runtime")
 }
 
+// The field arithmetic, checked on this engine (specification section 7.1).
+const arithmetic = checkArithmetic()
+
 const summary = summarize()
-say("secrets.js-grempe conformance: stub, the vectors are loaded and counted, not yet run")
+say("secrets.js-grempe conformance: the arithmetic is checked; the vectors are loaded and counted, not yet run")
+for (const line of arithmetic.lines) say(line)
+say(`${arithmetic.total} arithmetic cases, all as expected`)
 say(`main entry exports: ${Object.keys(main).sort().join(", ") || "nothing"}`)
 say(`legacy entry exports: ${Object.keys(legacy).sort().join(", ") || "nothing"}`)
 for (const line of summary.lines) say(line)
