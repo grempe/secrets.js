@@ -58,7 +58,10 @@ export class SecretsError extends Error {
         super(message)
         own(this, "code", code, true)
         if (details === undefined) return
-        for (const key of DETAILS) {
+        // By index, and not with `for...of`: that would ask the array for an
+        // iterator, which anything in the program can replace.
+        for (let i = 0; i !== DETAILS.length; i++) {
+            const key = DETAILS[i] as (typeof DETAILS)[number]
             // Read as the object's own property only, so that a value planted
             // on Object.prototype never ends up on an error.
             const value: unknown = Object.hasOwn(details, key) ? details[key] : undefined

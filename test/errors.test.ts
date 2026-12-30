@@ -1,6 +1,7 @@
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { SecretsError, type SecretsErrorCode, type SecretsErrorDetails } from "../src/index.ts"
+import { ITERATOR_PLACES, nothing, one, withIterator } from "./planted.ts"
 
 // Specification section 6.2. The type check fails if a code is added to the
 // library and not to this list, or the other way round.
@@ -144,9 +145,23 @@ describe("SecretsError", () => {
         })
     })
 
-    it("has exactly the details it was given, whatever they are", () => {
+    it.each(ITERATOR_PLACES)(
+        "reads its details without an iterator: one planted on %s changes nothing",
+        (_, target) => {
+            for (const iterator of [nothing, one]) {
+                const error = withIterator(
+                    target,
+                    iterator,
+                    () => new SecretsError("ERR_TOO_FEW_SHARES", "m", { index: 1, needed: 3, given: 2 }),
+                )
+                expect({ ...error }).toEqual({ code: "ERR_TOO_FEW_SHARES", index: 1, needed: 3, given: 2 })
+            }
+        },
+    )
+
+    it("has exactly the details it was given, whatever they are", async () => {
         const count = fc.option(fc.nat(), { nil: undefined })
-        fc.assert(
+        await fc.assert(
             fc.property(
                 fc.constantFrom(...CODES),
                 fc.string(),
