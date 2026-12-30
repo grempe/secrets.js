@@ -40,6 +40,70 @@ export const ITERATOR_PLACES: readonly (readonly [name: string, target: object])
     ["String.prototype", String.prototype],
 ]
 
+/** What was done to the entries that {@link ENTRY_PLANTS} planted. */
+export type Touched = {
+    /** How many times a planted setter was given a value. */
+    given: number
+    /** How many times a planted getter was asked for one. */
+    asked: number
+}
+
+/**
+ * The things that can stand at an index of a prototype and get in the way
+ * of a list that is built by assigning to its indices, `push()` included.
+ * A plain value that can be written is not among them: assigning over it
+ * makes an entry of the list's own.
+ */
+export const ENTRY_PLANTS: readonly (readonly [name: string, plant: (touched: Touched) => PropertyDescriptor])[] = [
+    [
+        // The program goes on working with this one: each list gets back
+        // what it was given, and the one who planted it has seen it all.
+        "a getter and a setter that keep what each list is given",
+        (touched) => {
+            const kept = new WeakMap<object, unknown>()
+            return {
+                get(this: object) {
+                    touched.asked++
+                    return kept.get(this)
+                },
+                set(this: object, value: unknown) {
+                    touched.given++
+                    kept.set(this, value)
+                },
+            }
+        },
+    ],
+    [
+        "a setter that drops what it is given",
+        (touched) => ({
+            get() {
+                touched.asked++
+                return undefined
+            },
+            set() {
+                touched.given++
+            },
+        }),
+    ],
+    ["a value that cannot be written", () => ({ value: "planted", writable: false })],
+]
+
+/** The prototypes an array's missing index is looked for on, with a name for each. */
+export const ENTRY_PLACES: readonly (readonly [name: string, target: object])[] = [
+    ["Array.prototype", Array.prototype],
+    ["Object.prototype", Object.prototype],
+]
+
+/**
+ * Runs `fn` with a property planted at each of the indices 0 to `count - 1`
+ * of `target`. `plant` makes the descriptor for one index.
+ */
+export function withEntries<T>(target: object, count: number, plant: () => PropertyDescriptor, fn: () => T): T {
+    const next = (index: number): T =>
+        index === count ? fn() : withProperty(target, String(index), plant(), () => next(index + 1))
+    return next(0)
+}
+
 /** What `fn` throws. Throws itself if `fn` returns. */
 export function thrownBy(fn: () => unknown): unknown {
     try {

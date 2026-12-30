@@ -10,6 +10,7 @@ import { byteLength, copyBytes, differ, isBytes, wipe } from "./bytes.ts"
 import { SecretsError } from "./errors.ts"
 import { GF256, invert } from "./field.ts"
 import { fromHex, toHex } from "./hex.ts"
+import { add } from "./lists.ts"
 import { randomBytes } from "./random.ts"
 import { anyBit, diffMul, mulAdd, type Row, rowBytes, toRow, zeroRow } from "./rows.ts"
 import {
@@ -42,7 +43,7 @@ export { SecretsError } from "./errors.ts"
 type Memory = Uint8Array | Int32Array
 
 function keep<T extends Memory>(used: Memory[], memory: T): T {
-    used.push(memory)
+    add(used, memory)
     return memory
 }
 
@@ -155,7 +156,7 @@ export function split(
             const row = keep(used, zeroRow(length))
             const bytes = rowBytes(row, length)
             for (let j = 0; j !== length; j++) bytes[j] = stream[j * degree + m] as number
-            coefficients.push(row)
+            add(coefficients, row)
         }
         const constant = keep(used, toRow(payload))
 
@@ -166,7 +167,7 @@ export function split(
             const value = new Int32Array(coefficients[degree - 1] as Row)
             for (let m = degree - 2; m >= 0; m--) mulAdd(value, id, coefficients[m] as Row)
             mulAdd(value, id, constant)
-            shares.push(write(build(shown, id, header, rowBytes(value, length)), labels))
+            add(shares, write(build(shown, id, header, rowBytes(value, length)), labels))
         }
         return shares
     } finally {
@@ -185,13 +186,15 @@ function load(shares: unknown): Uint8Array[] {
     if (!Array.isArray(shares)) refuse(notAList)
     // The length is read once. The entries are then copied, each read once
     // and only as the list's own, before any is examined: a hole is not a
-    // string, whatever a prototype holds at that index.
+    // string, whatever a prototype holds at that index. The copy, like every
+    // list made here, gets its entries by add(), so that it is read back
+    // from itself and not from a prototype either.
     const count: unknown = shares.length
     if (!isWhole(count, 1, 255)) refuse(notAList)
     const entries: unknown[] = []
-    for (let i = 0; i !== count; i++) entries.push(Object.hasOwn(shares, i) ? shares[i] : undefined)
+    for (let i = 0; i !== count; i++) add(entries, Object.hasOwn(shares, i) ? shares[i] : undefined)
     const decoded: Uint8Array[] = []
-    for (let i = 0; i !== count; i++) decoded.push(decode(entries[i], { index: i }))
+    for (let i = 0; i !== count; i++) add(decoded, decode(entries[i], { index: i }))
 
     // Where each id was first seen in the list, plus one. Zero is "not yet".
     const seenAt = new Int16Array(256)
@@ -226,7 +229,7 @@ function load(shares: unknown): Uint8Array[] {
     const sorted: Uint8Array[] = []
     for (let id = 1; id !== 256; id++) {
         const seen = seenAt[id] as number
-        if (seen !== 0) sorted.push(decoded[seen - 1] as Uint8Array)
+        if (seen !== 0) add(sorted, decoded[seen - 1] as Uint8Array)
     }
     return sorted
 }
@@ -261,7 +264,7 @@ function newton(shares: readonly Uint8Array[], used: Memory[]): Curve {
     for (let i = 0; i !== k; i++) {
         const bytes = shares[i] as Uint8Array
         ids[i] = bytes[2] as number
-        rows.push(keep(used, toRow(bytes.subarray(HEADER, HEADER + length))))
+        add(rows, keep(used, toRow(bytes.subarray(HEADER, HEADER + length))))
     }
     for (let m = 1; m !== k; m++) {
         // Downwards: each step needs the row below it as it was.

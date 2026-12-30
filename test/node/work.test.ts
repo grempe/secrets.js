@@ -3,7 +3,7 @@ import { hmacSha256 } from "../../src/hmac.ts"
 import { combine, newShare, type SecretsError, split } from "../../src/index.ts"
 import { build, CHECK, HEADER, tagOf } from "../../src/share.ts"
 import { withRandomBytes, withRandomSource } from "../conformance/random.ts"
-import { thrownBy } from "../planted.ts"
+import { ENTRY_PLACES, ENTRY_PLANTS, type Touched, thrownBy, withEntries } from "../planted.ts"
 import { bytesFromHex, hex } from "../samples.ts"
 
 // The instrumented tests of specification sections 4.3, 5 and 9: combining
@@ -29,6 +29,14 @@ const noted = vi.hoisted(() => ({
     work: [] as string[],
     /** Every array that was wiped, and a copy of what it held just before. */
     wiped: [] as { memory: Uint8Array | Int32Array; held: Uint8Array | Int32Array }[],
+    /**
+     * Adds a note to one of the two lists. The entry is defined, not pushed:
+     * some tests here plant things at the indices of Array.prototype, and
+     * the notes must not go through what they planted.
+     */
+    put<T>(list: T[], value: T): void {
+        Object.defineProperty(list, list.length, { value, writable: true, enumerable: true, configurable: true })
+    },
 }))
 
 vi.mock("../../src/rows.ts", async (original) => {
@@ -36,15 +44,15 @@ vi.mock("../../src/rows.ts", async (original) => {
     return {
         ...rows,
         mulAdd: (...args: Parameters<typeof rows.mulAdd>) => {
-            noted.work.push(`mulAdd ${args[0].length} words`)
+            noted.put(noted.work, `mulAdd ${args[0].length} words`)
             rows.mulAdd(...args)
         },
         diffMul: (...args: Parameters<typeof rows.diffMul>) => {
-            noted.work.push(`diffMul ${args[0].length} words`)
+            noted.put(noted.work, `diffMul ${args[0].length} words`)
             rows.diffMul(...args)
         },
         anyBit: (row: Int32Array) => {
-            noted.work.push(`anyBit ${row.length} words`)
+            noted.put(noted.work, `anyBit ${row.length} words`)
             return rows.anyBit(row)
         },
     }
@@ -55,7 +63,7 @@ vi.mock("../../src/field.ts", async (original) => {
     return {
         ...field,
         invert: (...args: Parameters<typeof field.invert>) => {
-            noted.work.push("invert")
+            noted.put(noted.work, "invert")
             return field.invert(...args)
         },
     }
@@ -65,7 +73,7 @@ vi.mock("../../src/sha256.ts", async (original) => {
     const module = await original<typeof import("../../src/sha256.ts")>()
     return {
         sha256: (message: Uint8Array) => {
-            noted.work.push(`sha256 ${message.length} bytes`)
+            noted.put(noted.work, `sha256 ${message.length} bytes`)
             return module.sha256(message)
         },
     }
@@ -75,7 +83,7 @@ vi.mock("../../src/hmac.ts", async (original) => {
     const module = await original<typeof import("../../src/hmac.ts")>()
     return {
         hmacSha256: (key: Uint8Array, message: Uint8Array) => {
-            noted.work.push(`hmac ${key.length} + ${message.length} bytes`)
+            noted.put(noted.work, `hmac ${key.length} + ${message.length} bytes`)
             return module.hmacSha256(key, message)
         },
     }
@@ -86,11 +94,11 @@ vi.mock("../../src/bytes.ts", async (original) => {
     return {
         ...bytes,
         differ: (...args: Parameters<typeof bytes.differ>) => {
-            noted.work.push(`differ ${args[2]} bytes`)
+            noted.put(noted.work, `differ ${args[2]} bytes`)
             return bytes.differ(...args)
         },
         wipe: (memory: Memory) => {
-            noted.wiped.push({ memory, held: memory.slice() })
+            noted.put(noted.wiped, { memory, held: memory.slice() })
             bytes.wipe(memory)
         },
     }
@@ -490,6 +498,46 @@ describe("working memory", () => {
         expect((thrownBy(() => newShare(1, altered)) as SecretsError).code).toBe("ERR_COMBINE_FAILED")
         expect(describe_()).toEqual([...wiped, ...atTheEnd])
         expect(allZero()).toBe(true)
+    })
+
+    // The library keeps a list of what it has to wipe. If that list were
+    // built with push(), a setter planted at an index of Array.prototype
+    // would be handed each buffer, and one that drops what it is given
+    // would leave nothing to wipe (src/lists.ts).
+    describe.each(ENTRY_PLACES)("with the indices 0 to 4 of %s planted", (_place, target) => {
+        it.each(ENTRY_PLANTS)("is wiped as it is without: %s", (_plant, plant) => {
+            const random = Uint8Array.from({ length: 11 + 2 * 32 }, (_, i) => i + 1)
+            const three = shares.slice(1)
+            const two = shares.slice(2)
+            const calls: (() => unknown)[] = [
+                () => withRandomBytes(random, () => split(secret, { shares: 4, threshold: 3 })),
+                () => combine(three),
+                () => thrownBy(() => combine(two)),
+                () => newShare(1, three),
+                () => thrownBy(() => newShare(1, two)),
+            ]
+            const wipedBy = (call: () => unknown, around: (call: () => unknown) => unknown) => {
+                noted.wiped.length = 0
+                around(call)
+                return { wiped: describe_(), zero: allZero(), heldTheSecret: holding(hex(secret)) }
+            }
+            // split and a combine that is accepted work on the secret itself.
+            // One that is refused has too few shares to have had it.
+            expect(calls.slice(0, 3).map((call) => wipedBy(call, (plain) => plain()).heldTheSecret >= 3)).toEqual([
+                true,
+                true,
+                false,
+            ])
+            const touched: Touched = { given: 0, asked: 0 }
+            const planted = (call: () => unknown): unknown => withEntries(target, 5, () => plant(touched), call)
+            for (const call of calls) {
+                const without = wipedBy(call, (plain) => plain())
+                expect(without.wiped.length).toBeGreaterThan(5)
+                expect(without.zero).toBe(true)
+                expect(wipedBy(call, planted)).toEqual(without)
+            }
+            expect(touched).toEqual({ given: 0, asked: 0 })
+        })
     })
 
     it("is wiped inside HMAC when the key is longer than a block, and so is hashed first", () => {

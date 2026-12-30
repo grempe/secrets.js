@@ -26,6 +26,7 @@
 import { SecretsError, type SecretsErrorDetails } from "./errors.ts"
 import { type Field, field, invert, multiply } from "./field.ts"
 import { hexCode, hexValue } from "./hex.ts"
+import { add } from "./lists.ts"
 import { randomBytes } from "./random.ts"
 
 /** A whole number from `min` to `max`. */
@@ -222,7 +223,7 @@ function interpolate(list: readonly unknown[], count: number, first: Parsed, at:
     let mostSignificant = 0
     let widest = 0
 
-    const add = (share: Parsed): void => {
+    const take = (share: Parsed): void => {
         if (share.bits !== first.bits) mismatch("the shares were made with different bits settings")
         const size = significant(share.digits)
         const written = textOf(share.digits.subarray(0, size))
@@ -232,8 +233,8 @@ function interpolate(list: readonly unknown[], count: number, first: Parsed, at:
         const known = seen.get(share.id)
         if (known === undefined) {
             seen.set(share.id, written)
-            ids.push(share.id)
-            rows.push(share.digits)
+            add(ids, share.id)
+            add(rows, share.digits)
             widest = Math.max(widest, share.digits.length)
         } else if (known !== written) {
             // The same share twice is fine. Two that differ cannot both
@@ -241,8 +242,8 @@ function interpolate(list: readonly unknown[], count: number, first: Parsed, at:
             mismatch("two shares have the same id and different data")
         }
     }
-    add(first)
-    for (let i = 1; i !== count; i++) add(parse(list[i], { index: i }))
+    take(first)
+    for (let i = 1; i !== count; i++) take(parse(list[i], { index: i }))
 
     // Shares of one secret hold the same number of digits. Where bits is not
     // a multiple of 4, newShare() can put zeros at the front of a share, so
@@ -341,7 +342,7 @@ export function share(
     const unused = 8 * bytesEach - 4 * Math.ceil(f.bits / 4)
 
     const values: Int32Array[] = []
-    for (let s = 0; s !== numShares; s++) values.push(new Int32Array(count))
+    for (let s = 0; s !== numShares; s++) add(values, new Int32Array(count))
     const coefficients = new Int32Array(threshold)
     // How many zero bits the coefficients of this call have held in a row.
     // 2.x since 2.0.1 refuses the source at 128, and so does this. Zero is a
@@ -374,7 +375,7 @@ export function share(
         }
     }
     const shares: string[] = []
-    for (let s = 0; s !== numShares; s++) shares.push(shareText(f, s + 1, values[s] as Int32Array))
+    for (let s = 0; s !== numShares; s++) add(shares, shareText(f, s + 1, values[s] as Int32Array))
     return shares
 }
 
