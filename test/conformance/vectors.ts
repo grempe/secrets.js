@@ -26,17 +26,17 @@ export const FILES: readonly [small: NamedFile, large: NamedFile] = [
 ]
 
 export const FORMAT = "secrets.js-grempe share format, version 3"
-export const SPECIFICATION = "draft 4, 2026-12-29"
+export const SPECIFICATION = "draft 4, approved 2026-12-29, amended 2026-12-30"
 
 /** The table in specification section 5: cases in each file, by list. */
 export const EXPECTED: { readonly [list in ListName]: readonly [small: number, large: number] } = {
-    split: [14, 1],
-    splitInvalid: [18, 2],
+    split: [17, 1],
+    splitInvalid: [20, 2],
     combine: [35, 4],
     newShare: [30, 0],
     invalid: [253, 10],
 }
-export const EXPECTED_TOTAL = 367
+export const EXPECTED_TOTAL = 372
 
 export type Summary = { readonly total: number; readonly lines: readonly string[] }
 

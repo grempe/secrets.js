@@ -1,11 +1,11 @@
 {
   "format": "secrets.js-grempe share format, version 3",
-  "specification": "draft 4, 2026-12-29",
+  "specification": "draft 4, approved 2026-12-29, amended 2026-12-30",
   "notes": [
     "Hex values are lower case unless a vector says otherwise.",
     "split[].random is the exact byte stream the splitter must consume: 4 bytes of set id, 7 bytes of key, then for each payload byte in order, threshold-1 coefficient bytes a_1..a_{t-1}. All of it is consumed.",
     "split[].result is the shares in bare hex; split[].labelled is the same shares in the labelled form.",
-    "splitInvalid[] entries must make split fail with ERR_ARGUMENT before any random byte is drawn.",
+    "splitInvalid[] entries must make split fail with their error. One with ERR_ARGUMENT must fail before any random byte is drawn. One with random is given that byte stream, must fail with ERR_NO_RANDOM, and must have drawn exactly the first 11 bytes of it.",
     "combine[].shares must combine to combine[].secret.",
     "invalid[].shares must make combine fail with invalid[].error.",
     "Where index is given the error must carry that 0-based position; where it is not given the error must not carry one. needed and given, where given, must match; where they are not given the error must not carry them.",
@@ -861,6 +861,72 @@
         "v3_set63542354_share254_7eab8d89ca98c8b34fff610b910d6657f04ce3cf4e_end",
         "v3_set63542354_share255_a75c5b643e794cc72847d1d8bffb5cb84c7cf6397c_end"
       ]
+    },
+    {
+      "name": "set id all zero, key not (allowed)",
+      "secret": "aabb",
+      "threshold": 2,
+      "shares": 3,
+      "padTo": 16,
+      "showThreshold": false,
+      "random": "000000000123456789abcd1e5d3aecba925fdda1178e3230894e025516cc31a7f83e11b3f0b693bdbdde6f",
+      "setId": "00000000",
+      "key": "0123456789abcd",
+      "payload": "913ff67f117ef90123456789abcd02aabb800000000000000000000000000000",
+      "result": [
+        "030001000000008f62cc93abeca6dc8252e9bb9b444ca8ee96cc31a7f83e11b3f0b693bdbdde6f572e4c66",
+        "03000200000000ad8582ba784747a67c6b66edcbc29eae11ac856253ed7c227bfd713b6767a1dea46472c9",
+        "03000300000000b3d8b856c2d5187bdd7ce8dffb4bd0ac44ba4953f4154233c80dc7a8dada7fb1219ec490"
+      ],
+      "labelled": [
+        "v3_set00000000_share1_8f62cc93abeca6dc8252e9bb9b444ca8ee96cc31a7f83e11b3f0b693bdbdde6f572e4c66_end",
+        "v3_set00000000_share2_ad8582ba784747a67c6b66edcbc29eae11ac856253ed7c227bfd713b6767a1dea46472c9_end",
+        "v3_set00000000_share3_b3d8b856c2d5187bdd7ce8dffb4bd0ac44ba4953f4154233c80dc7a8dada7fb1219ec490_end"
+      ]
+    },
+    {
+      "name": "key all zero, set id not (allowed)",
+      "secret": "aabb",
+      "threshold": 2,
+      "shares": 3,
+      "padTo": 16,
+      "showThreshold": false,
+      "random": "a1b2c3d400000000000000f4212245e0a233c23e2fee8ccc4e2aff1cc47f36fcfeedda2693aff20e85dff4",
+      "setId": "a1b2c3d4",
+      "key": "00000000000000",
+      "payload": "435a131d19d05d0000000000000002aabb800000000000000000000000000000",
+      "result": [
+        "030001a1b2c3d4b77b3158f9726ec23e2fee8ccc4e2855a7447f36fcfeedda2693aff20e85dff49057e01a",
+        "030002a1b2c3d4b6185797c4893b997c5ec105859c56498315fe6ce5e1c7a94c3b43f91c17a3f5f624729d",
+        "030003a1b2c3d4423975d2242b085b42712f8949d27cb69fd1815a191f2a736aa8ec0b12927c0149901ae0"
+      ],
+      "labelled": [
+        "v3_seta1b2c3d4_share1_b77b3158f9726ec23e2fee8ccc4e2855a7447f36fcfeedda2693aff20e85dff49057e01a_end",
+        "v3_seta1b2c3d4_share2_b6185797c4893b997c5ec105859c56498315fe6ce5e1c7a94c3b43f91c17a3f5f624729d_end",
+        "v3_seta1b2c3d4_share3_423975d2242b085b42712f8949d27cb69fd1815a191f2a736aa8ec0b12927c0149901ae0_end"
+      ]
+    },
+    {
+      "name": "set id and key zero but for the last bit of the key (allowed)",
+      "secret": "aabb",
+      "threshold": 2,
+      "shares": 3,
+      "padTo": 16,
+      "showThreshold": false,
+      "random": "00000000000000000000011972d1593515241052ca18b161a350ee6accc79fbb775a73f343b35141dbecfb",
+      "setId": "00000000",
+      "key": "00000000000001",
+      "payload": "bcf7304d7417f70000000000000102aabb800000000000000000000000000000",
+      "result": [
+        "03000100000000a585e1144102d31052ca18b161a25244d14cc79fbb775a73f343b35141dbecfbfa840ebf",
+        "030002000000008e138fff1e3dbf20a489307fc25aa26b6f0593236beeb4e6fb867ba282abc5eb7fe10f55",
+        "0300030000000097615ea62b289b30f64328cea3f9f28505c954bcd099ee9508c5c8f3c37029106568e03b"
+      ],
+      "labelled": [
+        "v3_set00000000_share1_a585e1144102d31052ca18b161a25244d14cc79fbb775a73f343b35141dbecfbfa840ebf_end",
+        "v3_set00000000_share2_8e138fff1e3dbf20a489307fc25aa26b6f0593236beeb4e6fb867ba282abc5eb7fe10f55_end",
+        "v3_set00000000_share3_97615ea62b289b30f64328cea3f9f28505c954bcd099ee9508c5c8f3c37029106568e03b_end"
+      ]
     }
   ],
   "splitInvalid": [
@@ -1011,6 +1077,24 @@
       "shares": 3,
       "padTo": null,
       "error": "ERR_ARGUMENT"
+    },
+    {
+      "name": "the random source returns only zeros",
+      "secret": "aabb",
+      "threshold": 2,
+      "shares": 3,
+      "padTo": 16,
+      "random": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "error": "ERR_NO_RANDOM"
+    },
+    {
+      "name": "set id and key all zero, coefficients not",
+      "secret": "aabb",
+      "threshold": 3,
+      "shares": 5,
+      "padTo": 16,
+      "random": "0000000000000000000000d7c545ebdf4c64b2e92f3f59d49adc7f1ed7562aa6402824ed8d6ef05b6b35ce7d82229c9e6c742a4c787d40bba33d96d89f6bf9c8a1552141abc55c6a93e858",
+      "error": "ERR_NO_RANDOM"
     }
   ],
   "combine": [

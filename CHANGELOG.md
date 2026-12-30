@@ -13,7 +13,7 @@ Not released. It is being built on the `next` branch. That branch can read and w
 ### Done on the branch so far
 
 - Added the specification of version 3.0, [docs/specification.md](docs/specification.md): the new share format, the API, what is and is not protected, and the tools the project uses.
-- Added the 367 test vectors that an implementation of the new format must pass, in `test/fixtures`.
+- Added the 372 test vectors that an implementation of the new format must pass, in `test/fixtures`.
 - [Breaking] Removed the 2.x library: `secrets.js`, `secrets.min.js`, the type declarations `secrets.js.d.ts`, the Jasmine specs, the examples and the benchmark. Their replacement is not written yet.
 - The package is now an ES module written in TypeScript, with two entry points: `secrets.js-grempe` and `secrets.js-grempe/legacy`. So far the first exports only the `SecretsError` class.
 - A new test suite, on Vitest, with 100% coverage of `src/` required. It runs on Node.js 22, 24 and 26, in Chromium, Firefox and WebKit, and in the Cloudflare Workers runtime.
@@ -24,6 +24,7 @@ Not released. It is being built on the `next` branch. That branch can read and w
 - The changelog moved from the README to this file.
 - Added the `secrets.js-grempe/legacy` entry point, which reads and writes the shares of 1.x and 2.x, with `share`, `combine`, `newShare`, `extractShareComponents`, `str2hex` and `hex2str`. For the same arguments, and for `share` the same random bytes, each returns what 2.1.0 returns and throws where 2.1.0 throws. Tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
 - [Breaking] In the legacy entry point `bits` and `padLength` are options of `share()`, and every error is a `SecretsError`, with a message that is not the one 2.x gave. A list of shares that is not an array, and a `newShare()` id that is neither a number nor a string, are refused where 2.x converted some of them.
+- Amended the specification on 2026-12-30: `split` refuses a random source whose first 11 bytes are all zero, `ERR_NO_RANDOM` covers that case, and the legacy entry point matches 2.1.0 for arguments of the declared types. Five test vectors were added for the first of these, and the 367 earlier ones are unchanged.
 - Added the arithmetic of the new share format, and of the old one, written without branches or table lookups that depend on secret values. It is checked on every platform the tests run on. Nothing exports it yet.
 
 ### Planned for the release
@@ -33,7 +34,7 @@ These come from the specification and are not built yet.
 - [Breaking] A new share format. Shares made by 3.0 cannot be read by 1.x or 2.x.
 - [Breaking] A new API on the main entry point: `split`, `combine`, `newShare`, `inspect`, `normalizeShare`, `shareToBytes`, `bytesToShare`, `hexToBytes` and `bytesToHex`, and the `SecretsError` class that every error is an instance of. Secrets are bytes (`Uint8Array`), not hex strings.
 - [Breaking] ES module only, for Node.js 22.12 or later.
-- [Breaking] `init()`, `getConfig()`, `setRNG()` and `random()` are removed. Random bytes come only from the platform's `crypto.getRandomValues()`.
+- [Breaking] `init()`, `getConfig()`, `setRNG()` and `random()` are removed. Random bytes come only from the platform's `crypto.getRandomValues()`. Where it is missing, or returns only zeros, `split` throws.
 - Shares are checked: a share that was mistyped, cut short or changed, shares from different splits, and too few shares give an error instead of a wrong secret.
 
 ## 2.x

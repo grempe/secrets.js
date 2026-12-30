@@ -23,7 +23,7 @@ Version 3.0 is a rewrite in TypeScript with a new share format. It is a breaking
 - **Shares are checked.** A share that was mistyped, cut short or changed, shares from different splits, and too few shares all give an error. In 1.x and 2.x most of these give a wrong secret without an error.
 - **Secrets are bytes.** `split` takes a `Uint8Array` of up to 65,520 bytes and makes up to 255 shares. `combine` returns the bytes.
 - **ES module only**, with type declarations, for Node.js 22.12 or later, browsers, Deno, Bun and Cloudflare Workers. For React Native it is checked on the Hermes engine alone, not inside a React Native application.
-- **No dependencies.** Random bytes come only from the platform's `crypto.getRandomValues()`. Where that is missing, `split` throws an error.
+- **No dependencies.** Random bytes come only from the platform's `crypto.getRandomValues()`. Where that is missing, or returns only zeros, `split` throws an error.
 - **Old shares still work** through a separate entry point, `secrets.js-grempe/legacy`, which reads and writes the shares of 1.x and 2.x.
 
 Section 7 of the specification says what the new format protects against and what it does not. Read it before relying on 3.0.
@@ -32,7 +32,7 @@ After 3.0.0 is released, 2.x gets security fixes for 12 months and 1.x gets none
 
 ### What is on this branch now
 
-- The specification, and the 367 test vectors that any implementation of the format must pass, in [test/fixtures](test/fixtures).
+- The specification, and the 372 test vectors that any implementation of the format must pass, in [test/fixtures](test/fixtures).
 - The project's tools: the build, the tests and the checks below.
 - The error class the library throws, `SecretsError`.
 - The `secrets.js-grempe/legacy` entry point, shown below.

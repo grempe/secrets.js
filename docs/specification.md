@@ -207,13 +207,15 @@ Converting the hex digits of a share's data to bytes, and bytes to hex digits, i
 Input: `secret` (1 or more bytes), `n`, `t`, `padTo`, and whether to show the threshold. `n`, `t` and `padTo` must each be a number whose value is whole: 2.0 is accepted, 2.5 and the text `"2"` are not. Any value out of range or of the wrong kind is refused with `ERR_ARGUMENT` before any random byte is drawn.
 
 1. Draw 4 random bytes: the set id.
-2. Draw 7 random bytes: the key.
+2. Draw 7 random bytes: the key. If these 7 bytes and the 4 before them are all zero, stop with `ERR_NO_RANDOM` and draw nothing more.
 3. Build the payload (section 2.3). Call its length `L`.
 4. For each payload byte `p_j`, `j` from 0 to L − 1, in order: draw `t − 1` random bytes. The first drawn is `a_1`, the next `a_2`, and so on. The polynomial for that byte is `f_j(x) = p_j + a_1·x + a_2·x² + … + a_{t−1}·x^{t−1}`.
 5. Share `i`, for `i` from 1 to `n`, has id `i` and data bytes `f_0(i), f_1(i), …, f_{L−1}(i)`.
 6. Encode each share (section 2.1), append its check, and write it in the text form asked for.
 
-Random bytes must come from the platform's cryptographic generator and must be used as they are. **A coefficient of zero is valid and must not be redrawn.** Every byte value is a field element, so nothing is ever rejected.
+Random bytes must come from the platform's cryptographic generator and must be used as they are. **A coefficient of zero is valid and must not be redrawn.** Every byte value is a field element, so no coefficient is ever rejected.
+
+The check in step 2 is the only one made on the random bytes. A random source that returns without filling the array it was given, such as a test stub or a broken polyfill, yields zeros. The set id and the key would be zero, every coefficient would be zero, and every share's data would be the payload itself: one share would show the secret, with no error. A sound generator gives 11 zero bytes once in 2^88 draws. The check cannot tell a weak generator from a strong one, and a set id that is zero or a key that is zero, alone, is valid.
 
 The order of the draws is fixed so that a given stream of random bytes always gives the same shares. That is what makes test vectors possible. It is 4 bytes of set id, 7 bytes of key, then `t − 1` bytes for payload byte 0, then `t − 1` bytes for payload byte 1, and so on: `11 + L·(t − 1)` bytes in all.
 
@@ -310,12 +312,12 @@ This takes about `k²/2` multiplications for each payload byte. It accepts exact
 
 ## 5. Test vectors
 
-`vectors.json` and `vectors-large.json` in `test/fixtures` hold 367 cases. They are the conformance suite.
+`vectors.json` and `vectors-large.json` in `test/fixtures` hold 372 cases. They are the conformance suite.
 
 | List | Cases | What each has |
 |---|---|---|
-| `split` | 14 + 1 | Secret, threshold, share count, `padTo`, whether the threshold is shown, the exact random byte stream consumed, and the set id, key, payload and shares that must result, in both text forms |
-| `splitInvalid` | 18 + 2 | Arguments that `split` must refuse |
+| `split` | 17 + 1 | Secret, threshold, share count, `padTo`, whether the threshold is shown, the exact random byte stream consumed, and the set id, key, payload and shares that must result, in both text forms |
+| `splitInvalid` | 20 + 2 | Arguments that `split` must refuse with `ERR_ARGUMENT` before any random byte is drawn, and random byte streams that begin with 11 zero bytes, which it must refuse with `ERR_NO_RANDOM` after drawing exactly those 11 |
 | `combine` | 35 + 4 | Shares that must combine to a secret: both text forms, mixed case, every ignored character, repeats, ids out of order, more than the threshold |
 | `newShare` | 30 | A set of shares, an id and sometimes options, with the share that must result, or the error with `index`, `needed` and `given` where they apply |
 | `invalid` | 253 + 10 | Shares and the error combining must give, with `index`, `needed` and `given` where they apply |
@@ -420,7 +422,7 @@ Every error the library throws is a `SecretsError` with one of these codes. (Two
 | Code | Meaning |
 |---|---|
 | `ERR_ARGUMENT` | A wrong type or an out-of-range argument, including an empty list, one of more than 255 shares, or a single string where a list is expected |
-| `ERR_NO_RANDOM` | `crypto.getRandomValues()` is missing. Thrown when `split` is called, not when the module loads. Combining needs no random bytes |
+| `ERR_NO_RANDOM` | There is no usable random source: `crypto.getRandomValues()` is missing, or the random bytes it returned were all zero (section 3, step 2; in `legacy`, section 6.3). Thrown when `split` or the legacy `share` is called, not when the module loads. Combining needs no random bytes |
 | `ERR_SHARE_FORMAT` | The text is not a well-formed share. Has `index` |
 | `ERR_SHARE_INCOMPLETE` | A labelled share that does not end with `_end`: it was cut off when copied, or something follows it. Has `index` |
 | `ERR_SHARE_VERSION` | A version this library does not know. Has `index` |
@@ -448,8 +450,10 @@ export function hex2str(hex: string, bytesPerChar?: number): string
 
 The contract is behavioural, and it is tested, not described:
 
-- For any input where 2.1.0 returns a value, `legacy` returns the same value. This covers every `bits` setting from 3 to 20, `combine()` on shares from any 1.x or 2.x version, and `newShare()` over several generations.
+- For any input of the declared types where 2.1.0 returns a value, `legacy` returns the same value. This covers every `bits` setting from 3 to 20, `combine()` on shares from any 1.x or 2.x version, and `newShare()` over several generations.
+- A `shares` argument that is not an array, and an id that is neither a number nor a string, are refused with `ERR_ARGUMENT`. 2.1.0 coerces some of these: `combine(7)` returns an empty string, an object with a `length` is read as a list, and `[3]` is taken as the id 3.
 - For any input where 2.1.0 throws, `legacy` throws. The message may differ.
+- `share()` throws `ERR_NO_RANDOM` once 128 zero bits have been drawn in a row, as 2.1.0 does. This is the legacy form of the check in section 3.
 - Given the same random bytes, `share()` gives the same shares as 2.1.0.
 
 What differs from 2.x: `bits` and `padLength` are options instead of `init()` state, coefficients are always uniform, and there is no `init()`, `getConfig()`, `setRNG()` or `random()`. The arithmetic follows the same no-branch, no-table rule as the main entry, for every field size. The legacy functions do not ignore whitespace and know nothing of labels, because 2.1.0 does not.
@@ -503,7 +507,7 @@ Outside what the library protects against, and the documentation will say so pla
 | A threshold shown on a share | `need3` on one share, and `needed` in an error, are what the shares claim. Anyone can relabel a share and recompute its check. Only a successful combine verifies the threshold |
 | Any one participant can make recovery fail | A deliberately wrong share with a correct check passes decoding, and `ERR_COMBINE_FAILED` cannot say whose it is. Finding it means trying subsets |
 | A dishonest dealer | Whoever splits can hand out shares that combine to different valid secrets in different groups. This is not verifiable secret sharing |
-| A weak platform random generator | The library uses `crypto.getRandomValues()` and cannot judge its quality |
+| A weak platform random generator | The library uses `crypto.getRandomValues()` and cannot judge its quality. It refuses only a source whose first bytes are all zero, which is what a stub that fills nothing returns (section 3) |
 | Timing and memory side channels | The code follows the rule in section 2.5 and wipes its buffers, but JavaScript engines give no guarantee of constant time or of erased memory. Removing ignored characters and recognising a labelled share use the platform's text functions, whose timing may depend on the text. The length of the secret returned shows in whatever the caller does with it |
 | Hiding that a set of shares belongs together | The set id links them on purpose |
 | The number of shares made | A share's own number is in the open. Share 5 shows that at least 5 were made |
@@ -554,6 +558,7 @@ These are the places where a reviewer is most likely to push back. Each is a del
 | 18 invisible characters ignored as well as whitespace | Whitespace only, or everything Unicode calls ignorable | A person pasting a share cannot see them to remove them, and software adds them: soft hyphens when wrapping, direction marks in right-to-left interfaces, isolates around inserted values. The list is three fixed Unicode properties and four named characters. "Default ignorable" is thousands of characters and changes between Unicode versions |
 | Text limit counted in code points | UTF-16 code units | The same in every language. JavaScript has to count, which is only needed for text past the limit in UTF-16 units |
 | Combining does the same work whatever the threshold or the outcome | Stop at the first failure, and check only the shares beyond the threshold | The faster way showed the hidden threshold to anyone timing a recovery, and let failures be told apart by how long they took. The cost is about `k²/2` multiplications a byte instead of about `k`, plus `t` for each share beyond the threshold: nothing for ordinary sizes, seconds for hundreds of very large shares (section 7.1) |
+| `split` refuses a random source that returns only zeros | Trust the platform's generator completely | Decided on 2026-12-30. A `crypto.getRandomValues()` stub or broken polyfill that fills nothing is a real failure, and its result is shares that each show the secret. 2.x has a check like it. It costs one comparison of 11 bytes that are not secret from the splitter |
 | Combining is not blinded | Blind it: mix random values into the shares before the arithmetic and take them out at the end, so the processor never works on rows of zeros | Decided on 2026-12-29. Blinding removed the remaining few-percent timing difference in the test (to within 0.04%), but it protects only the threshold, from an attacker who is already close to the secret, and it would make recovery depend on a random generator and add code to the most critical path. It changes no result, so it can be added later without touching the format or the vectors. The experiment is kept in `tmp/v3/proto-d4/fast.mjs` |
 | Text starting with `3` to `9` or `a` to `k` is always reported as an old share | Only when the rest is hex | One simple rule. The cost is that a new labelled share that lost its `v` is reported as old; the message says "looks like" |
 | The main entry does not parse old shares | `inspect()` and `normalizeShare()` handle both | One parser for old shares, in the legacy entry, held to 2.1.0 by tests |
@@ -670,3 +675,9 @@ Other checks by the prototype's own tests (`tmp/v3/proto-d4/check.mjs`, all pass
 - Section 9 gained the "Documentation samples" row, at the maintainer's request: every code sample in the README must be tested.
 - Section 9, "Other runtimes": the check on Hermes runs on a developer's machine and not in CI.
 - The test vectors are now in `test/fixtures`, and the text says so. A note near the top says what the `tmp/` paths are.
+
+**After approval, 2026-12-30.** Three changes, each decided by the maintainer:
+
+- **Section 3, step 2:** `split` stops with `ERR_NO_RANDOM` when the set id and the key it drew are all zero. The format is unchanged, and all 367 earlier vectors are unchanged. Five vectors were added, three that must split and two that must be refused, for 372.
+- **Section 6.2:** `ERR_NO_RANDOM` now also covers a random source that returned only zeros.
+- **Section 6.3:** `legacy` matches 2.1.0 for inputs of the declared types. A list of shares that is not an array, and an id that is neither a number nor a string, are refused. `legacy` keeps 2.1.0's check for 128 zero bits in a row.
