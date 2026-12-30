@@ -96,9 +96,23 @@ vi.mock("../../src/bytes.ts", async (original) => {
     }
 })
 
+// What was noted while this file's imports loaded, before any test. The
+// library is the first of them.
+const atLoad = noted.work.slice()
+
 beforeEach(() => {
     noted.work.length = 0
     noted.wiped.length = 0
+})
+
+describe("loading the library", () => {
+    it("works out the inverse of each of the 255 elements that are not zero, once", () => {
+        expect(atLoad.slice(0, 255)).toEqual(new Array(255).fill("invert"))
+        expect(count(atLoad, "invert")).toBe(255)
+        // The rest is the test's own samples, which are built with the
+        // library's function for a share's check.
+        expect(count(atLoad, "sha256")).toBe(atLoad.length - 255)
+    })
 })
 
 /** What a call did: its work, in order, and what it threw, if anything. */
@@ -194,7 +208,9 @@ describe("combining", () => {
             expect(code).toBeUndefined()
             const words = LENGTH / 4
             expect(count(work, `diffMul ${words} words`)).toBe((k * (k - 1)) / 2)
-            expect(count(work, "invert")).toBe((k * (k - 1)) / 2)
+            // No inversion: the divisors are differences of ids, and their
+            // inverses were worked out when the module loaded.
+            expect(count(work, "invert")).toBe(0)
             expect(count(work, `mulAdd ${words} words`)).toBe(k - 1)
             expect(count(work, `anyBit ${words} words`)).toBe(k - 1)
             // The tag: an HMAC under the 7-byte key, of the label (20 bytes),
@@ -209,7 +225,7 @@ describe("combining", () => {
             expect(count(work, "differ 4 bytes")).toBe(2 * k)
             expect(count(work, "differ 7 bytes")).toBe(1)
             expect(count(work, "differ")).toBe(2 * k + 1)
-            expect(work.length).toBe(k * (k - 1) + 2 * (k - 1) + 1 + (k + 2) + 2 * k + 1)
+            expect(work.length).toBe((k * (k - 1)) / 2 + 2 * (k - 1) + 1 + (k + 2) + 2 * k + 1)
         }
     })
 
@@ -279,7 +295,7 @@ describe("combining", () => {
         const right = sharesOf(good, IDS, 2)
         const accepted = workOf(() => combine(right))
         expect(accepted.code).toBeUndefined()
-        expect(accepted.work.length).toBe(6 * 5 + 2 * 5 + 1 + 8 + 12 + 1)
+        expect(accepted.work.length).toBe(15 + 2 * 5 + 1 + 8 + 12 + 1)
         for (const [name, shares] of REFUSED) {
             const wrong = shares()
             const refused = workOf(() => combine(wrong))

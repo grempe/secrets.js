@@ -243,6 +243,12 @@ type Curve = {
     readonly length: number
 }
 
+// The inverse of every element of the field but zero, worked out once when
+// the module loads. It is only ever read at the difference of two share
+// ids, which are public: no secret value is used as an index (section 2.5).
+const INVERSE = new Uint8Array(256)
+for (let a = 1; a !== 256; a++) INVERSE[a] = invert(a, GF256)
+
 // Step 4 of section 4, by divided differences. The work depends only on the
 // number of shares and their length: every divisor is built from ids, which
 // are public, and the rows are only ever shifted, masked and XORed.
@@ -261,7 +267,7 @@ function newton(shares: readonly Uint8Array[], used: Memory[]): Curve {
         // Downwards: each step needs the row below it as it was.
         for (let i = k - 1; i >= m; i--) {
             const divisor = (ids[i] as number) ^ (ids[i - m] as number)
-            diffMul(rows[i] as Row, rows[i] as Row, rows[i - 1] as Row, invert(divisor, GF256))
+            diffMul(rows[i] as Row, rows[i] as Row, rows[i - 1] as Row, INVERSE[divisor] as number)
         }
     }
     return { first, ids, rows, length }
