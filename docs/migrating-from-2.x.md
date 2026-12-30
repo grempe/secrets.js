@@ -14,12 +14,12 @@ The [README](../README.md) is the full documentation of 3.0.
 ## What changes
 
 - **A new share format.** A share of 3.0 is not read by 1.x or 2.x. A share of 1.x or 2.x is read only by the legacy entry point: the main entry point refuses it with `ERR_LEGACY_SHARE`.
-- **Shares are checked.** In 2.x, too few shares, a changed share or a share of another secret gave a wrong secret and no error. In the new format each of these gives an error.
+- **Shares are checked.** In 2.x, too few shares gave a wrong secret and no error, and so did most changed shares and shares of another secret. In the new format each of these gives an error.
 - **Secrets are bytes.** The new functions take and return a `Uint8Array`, where 2.x took and returned hex text.
 - **No configuration.** There is no `init`, no `getConfig`, no `setRNG` and no `random`. No function keeps anything from one call to the next.
 - **An ES module only**, for Node.js 22.12 or later. There is no global `secrets` object and no file for a classic script element. See [CommonJS](#commonjs).
 - **Errors have codes.** Every error the library throws is a `SecretsError` with a `code`. The messages are not those of 2.x.
-- **New shares are longer.** With the defaults, a share of a 16-byte secret has 67 characters in 2.x and 98 in 3.0.
+- **New shares are longer.** With the defaults, a share of a 16-byte secret has 67 characters in 2.x. In 3.0 it has 86 as bare hex, and 98 to 100 with its labels: 98 for shares 1 to 9.
 
 ## Which call becomes which
 
@@ -41,7 +41,7 @@ The second argument of the 2.x `combine`, `at`, was not in its documentation. `n
 
 ## What has no equivalent
 
-- **`init` and the `bits` setting.** The new format always works in a field of 8 bits, so a split makes at most 255 shares. The old format allowed 3 to 20 bits, and so up to 1,048,575 shares. If you need more than 255 shares of one secret, the legacy `share` still makes them, in the old format and without its checks.
+- **`init` and the `bits` setting.** The new format always works in a field of 8 bits, so a split makes at most 255 shares. The old format allowed 3 to 20 bits, and so up to 1,048,575 shares. If you need more than 255 shares of one secret, the legacy `share` still makes them, in the old format and without the checks of the new one.
 - **`setRNG`.** Random bytes come only from `crypto.getRandomValues()` of the platform, and there is no way to supply another source. Where it is missing, or gives only zeros, splitting throws `ERR_NO_RANDOM`.
 - **`random`.** Ask the platform. This gives 64 random bits as 16 hex digits, as the `random` of 2.x did for 64:
 
@@ -55,9 +55,9 @@ console.log(hex.length)
 
 - **`getConfig`.** There is nothing to configure and nothing to ask.
 
-## Changes that do not fail by themselves
+## Changes that are easy to miss
 
-Some code written for 2.x keeps running on the new functions and does the wrong thing. Look for these:
+Some code written for 2.x keeps running on the new functions and does the wrong thing, or fails only for some input. Look for these:
 
 - **`combine` returns bytes, not hex text.** Code that joins the result into a string gets the numbers of the bytes with commas between them. Use `bytesToHex`:
 
@@ -72,7 +72,7 @@ console.log(bytesToHex(secret))
 // => 00ff10
 ```
 
-- **`combine` throws.** In 2.x it always returned a string. Code that showed the result to a person now has to catch a `SecretsError` and say what went wrong. Its `code` tells you: the README lists [the codes](../README.md#errors).
+- **`combine` throws.** In 2.x it returned a string for any shares of the right form, right or wrong. Code that showed the result to a person now has to catch a `SecretsError` and say what went wrong. Its `code` tells you: the README lists [the codes](../README.md#errors).
 - **`padTo` is in bytes.** A `padLength` of 1024 in 2.x, which is in bits, is a `padTo` of 128.
 - **Hex is strict.** `hexToBytes` takes an even number of hex digits. 2.x took any number of them, so a secret of 2.x may have an odd number. Put a `0` in front of such a secret before you convert it.
 
@@ -108,7 +108,7 @@ What differs from 2.x:
 - **`SecretsError`.** Every error the library throws is a `SecretsError` with a `code`. Where 2.1.0 throws, the legacy function throws too, with another message. The legacy entry point exports its six functions only: import the class from the main entry point. One error is not the library's: the one the engine gives for a result too long to hold.
 - **Arguments of the wrong type are refused.** The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values: its `combine` returned an empty string for the number 7, where the legacy `combine` throws `ERR_ARGUMENT`.
 - **The random source is tested in every call of `share`.** 2.x tested it in `init` and `setRNG`. The legacy `share` draws 16 bytes that it uses for nothing else, and throws `ERR_NO_RANDOM` if all are zero. As in 2.x it also throws once its coefficients hold 128 zero bits in a row, but it counts them within one call, where 2.x counted from one call to the next.
-- **The same random bytes are drawn on every platform**: one draw for each coefficient, as 2.1.0 does under Node.js. In a browser 2.1.0 draws four bytes for each coefficient, which this does not follow. It changes which shares a given stream of random bytes gives, and nothing else.
+- **The same random bytes are used on every platform**: as many for each coefficient as 2.1.0 draws under Node.js. In a browser 2.1.0 draws four bytes for each coefficient, which this does not follow. It changes which shares a given stream of random bytes gives, and nothing else.
 
 What does not differ: the old share format has no check. Too few shares, a share of another secret or a changed share can give a wrong secret and no error.
 

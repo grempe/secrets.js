@@ -34,9 +34,9 @@ What it does not do:
 - **Any one holder can make a recovery fail**, by giving a changed share with a correct check. The error cannot say whose share it was.
 - **Someone who sees the other shares before giving their own** can work out the secret alone, and can then make a false share that is accepted.
 - **Holders of two or more shares who change them together** can, when the threshold is 3 or more, have `newShare` make a share that fails later. Give `newShare` every share you have, and test a new share together with shares that were not used to make it.
-- **Some things are in the open.** Every share shows which set it belongs to and its own number, so share 5 shows that at least 5 were made. The length of a share shows the length of the secret, up to the next multiple of `padTo`.
+- **Some things are in the open.** Every share shows which set it belongs to and its own number. `split` numbers its shares from 1, so share 5 of a split shows that at least 5 were made. The length of a share shows the length of the secret, up to the next multiple of `padTo`.
 - **The random generator of the platform is not judged.** The library refuses one that gives only zeros, and cannot tell a weak one from a strong one.
-- **JavaScript gives no guarantee about timing or about erased memory.** The library does the same work whatever the shares contain, and wipes its own copies of the secret. The shares themselves are strings, which cannot be wiped.
+- **JavaScript gives no guarantee about timing or about erased memory.** `combine` and `newShare` do the same arithmetic whatever the shares hold, and the main entry point wipes its own copies of the secret. The shares themselves are strings, which cannot be wiped.
 - **It is not for large data.** A secret is at most 65,520 bytes. To share something bigger, encrypt it and split the key.
 
 [Section 7 of the specification](docs/specification.md#7-what-is-and-is-not-protected) has the full list, with the numbers. Read it before relying on 3.0.
@@ -116,7 +116,7 @@ Splits a secret into shares. Returns an array of strings: the shares, in the ord
 | `labels` | default `true` | `true` writes the labelled form of a share, `false` writes bare hex. See [A share as text](#a-share-as-text) |
 
 - The secret, 16 bytes that the library adds to it, and the padding must fit in 65,536 bytes together. So the longest secret is 65,520 bytes with the default `padTo`, and fewer with a `padTo` that does not divide 65,536: 64,984 bytes with a `padTo` of 1000.
-- Every share of one split has the same length. With the defaults, a share of a secret of up to 16 bytes has 98 characters, one of a secret of 17 to 32 bytes has 130, and every 16 bytes more add 32 characters.
+- With the defaults, shares 1 to 9 of a secret of up to 16 bytes have 98 characters each, those of a secret of 17 to 32 bytes have 130, and every 16 bytes more add 32 characters. The number of a share is written in its label, so shares 10 to 99 are one character longer and shares 100 to 255 two. As bare hex, all shares of one split have the same length.
 - The random bytes come from `crypto.getRandomValues()`.
 
 Errors: `ERR_ARGUMENT` for a wrong argument, before any random byte is drawn. `ERR_NO_RANDOM` if the platform has no `crypto.getRandomValues()`, or if the first 11 bytes it gives are all zero, which is what a stub that fills nothing gives.
@@ -139,7 +139,7 @@ Makes another share of a set, from enough of its shares, without changing the ot
 - `id` is the number of the share to make, a whole number from 1 to 255. With the number of a share that already exists, the result is that share again.
 - `shares` is as for `combine`: at least the threshold number of shares of the set.
 - `options` may hold `labels`, as for `split`. The new share shows the threshold exactly when the shares it was made from show it.
-- The new share takes the place of any other share of the set.
+- The new share can be used in place of any other share of the set.
 - Give it every share you have, and then test the new share together with shares that were not used to make it. [What it protects, and what it does not](#what-it-protects-and-what-it-does-not) says why.
 
 Errors: `ERR_ARGUMENT` for a wrong `id` or option, before the shares are looked at. Otherwise as `combine`.
@@ -190,7 +190,7 @@ Errors: `ERR_ARGUMENT` for a wrong option. Otherwise as `inspect`.
 
 ### `shareToBytes(share)` and `bytesToShare(bytes, options)`
 
-Convert one share between its text and its bytes, checking it as `inspect` does. The bytes of a share are 28 to 65,547 bytes, and can be split again: see [Splitting a share again](#splitting-a-share-again). `options` may hold `labels`, as for `normalizeShare`.
+Convert one share between its text and its bytes, checking it as `inspect` does. A share is 28 to 65,547 bytes, and one of up to 65,520 bytes can be split again: see [Splitting a share again](#splitting-a-share-again). `options` may hold `labels`, as for `normalizeShare`.
 
 Errors of `shareToBytes`: as `inspect`. Errors of `bytesToShare`: `ERR_ARGUMENT` for something that is not a `Uint8Array`, or a wrong option. `ERR_SHARE_FORMAT` for bytes of a length no share has, `ERR_SHARE_VERSION`, `ERR_SHARE_CHECKSUM`, and `ERR_SHARE_FORMAT` again for bytes that show a threshold of 1 or have the number 0.
 
@@ -208,7 +208,7 @@ Errors: `ERR_ARGUMENT` for a wrong argument. Neither has a limit of its own on t
 A share can be written in two forms. `split`, `newShare`, `normalizeShare` and `bytesToShare` write the labelled form unless `labels` is `false`. Every function that reads a share reads both, and one list may hold both.
 
 - **The labelled form** is `v3_set<id-of-the-set>_share<number>_<hex-digits>_end`. A person can see which set a share belongs to, which share of it this is, and that the end is there.
-- **The bare form** is hex digits only. It always starts with `03`, and is 12 characters shorter than the labelled form of a share that does not show its threshold.
+- **The bare form** is hex digits only. It always starts with `03`. It is shorter: by 12 characters for shares 1 to 9 of a split that does not show its threshold.
 
 Both hold the same bytes. This is share 1 of the worked example in section 5 of the specification, in both forms:
 
@@ -246,7 +246,7 @@ try {
 
 ### What `showThreshold` shows
 
-By default a share does not say how many shares are needed, and nobody can work it out from fewer shares than the threshold. The price is a less exact error: too few shares cannot be told from a wrong share, and both give `ERR_COMBINE_FAILED`.
+By default a share does not say how many shares are needed, and fewer shares than the threshold do not show it either. The price is a less exact error: too few shares cannot be told from a wrong share, and both give `ERR_COMBINE_FAILED`. Only one share alone gives `ERR_TOO_FEW_SHARES`.
 
 With `showThreshold` set to `true`, every share of the split says it:
 
@@ -267,12 +267,13 @@ What may change without harm:
 - **Spaces, tabs and line breaks**, anywhere, also in the middle. A long share may be written on several lines, or in groups.
 - **Invisible characters that programs add**: the soft hyphen, zero-width characters, the marks for the direction of text, and the byte order mark. With the white space these are 43 characters, which section 2.2 of the specification lists.
 
-What is refused:
+What is refused. Which code a damaged share gives depends on where the damage is, and all of these mean that the share was not copied correctly:
 
-- **Any other character**, with `ERR_SHARE_FORMAT`: a hyphen, quotation marks around the share, a `0x` in front, a letter that is not a hex digit.
-- **A wrong, missing or added digit**, with `ERR_SHARE_CHECKSUM`, or with `ERR_SHARE_FORMAT` when the number of digits that is left is one no share has.
-- **A labelled share that lost its end**, with `ERR_SHARE_INCOMPLETE`. This is why the labelled form ends with `_end`.
-- **A labelled share that lost its first character**, with `ERR_LEGACY_SHARE`, because it then starts as a share of 1.x or 2.x does. The message says "looks like".
+- **Any other character**, in most places with `ERR_SHARE_FORMAT`: a hyphen, quotation marks around the share, a `0x` in front, a letter that is not a hex digit.
+- **A wrong, missing or added digit**, in most places with `ERR_SHARE_CHECKSUM`, or with `ERR_SHARE_FORMAT` when the number of digits that is left is one no share has.
+- **A labelled share that lost its end, or has something after it**, with `ERR_SHARE_INCOMPLETE`. This is why the labelled form ends with `_end`.
+- **Damage at the very start of a share** can give two other codes, because the start says what kind of share the text is. A share that lost its first character, and a share with a digit from 3 to 9 or a letter from a to k put in front of it, give `ERR_LEGACY_SHARE`: the text then starts as a share of 1.x or 2.x does, and the message says "looks like". A change in the version, which is the `03` of a bare share and the `v3` of a labelled one, can give `ERR_SHARE_VERSION`.
+- **A label with a number no share has**, such as a share number of 0, with `ERR_SHARE_FORMAT`.
 - **Text of more than 262,188 characters**, with `ERR_SHARE_FORMAT`.
 
 A changed share is found, and the error says which share of the list it is, but the library does not repair it.
@@ -302,8 +303,12 @@ console.log(codeOf(share.replace("c720", "c72o")), codeOf(share.replace("c720", 
 // => ERR_SHARE_FORMAT ERR_SHARE_FORMAT
 console.log(codeOf(share.replace("c720", "c721")), codeOf(share.replace("c720", "c72000")))
 // => ERR_SHARE_CHECKSUM ERR_SHARE_CHECKSUM
-console.log(codeOf(share.slice(0, 60)), codeOf(share.slice(1)))
-// => ERR_SHARE_INCOMPLETE ERR_LEGACY_SHARE
+console.log(codeOf(share.slice(0, 60)), codeOf(`${share}.`))
+// => ERR_SHARE_INCOMPLETE ERR_SHARE_INCOMPLETE
+console.log(codeOf(share.slice(1)), codeOf(`5. ${share}`), codeOf(share.replace("v3", "v4")))
+// => ERR_LEGACY_SHARE ERR_LEGACY_SHARE ERR_SHARE_VERSION
+console.log(codeOf(share.replace("share1", "share0")))
+// => ERR_SHARE_FORMAT
 ```
 
 ## Splitting a share again
@@ -341,7 +346,7 @@ Every error the library throws is a `SecretsError`. It is an `Error`, its `name`
 
 | Code | Meaning |
 |---|---|
-| `ERR_ARGUMENT` | An argument of the wrong type or out of range. This includes an empty list of shares, a list of more than 255, and one string where a list is expected |
+| `ERR_ARGUMENT` | An argument of the wrong type or out of range. In the main entry point this includes an empty list of shares, a list of more than 255, and one string where a list is expected |
 | `ERR_NO_RANDOM` | `crypto.getRandomValues()` is missing, or gave only zeros. Thrown by `split`, and by `share` of the legacy entry point, when they are called. Combining needs no random bytes |
 | `ERR_SHARE_FORMAT` | The text is not a share. Has `index` |
 | `ERR_SHARE_INCOMPLETE` | A labelled share that does not end with `_end`: it was cut off, or something follows it. Has `index` |
@@ -356,7 +361,7 @@ Every error the library throws is a `SecretsError`. It is an `Error`, its `name`
 - `needed` and `given` are numbers of different shares. `needed` is what the shares claim.
 - A property that does not apply is absent from the error.
 - No message holds any part of a share or of a secret. Test the `code`, not the message.
-- Two other things can come out of a call. If an object of yours throws when the library reads it, a getter for example, that error passes through. And `hexToBytes` and `bytesToHex` on hundreds of megabytes fail with whatever the platform throws.
+- Errors that are not the library's pass through unchanged. There are three kinds: one that an object of yours throws when the library reads it, a getter for example; one that `crypto.getRandomValues()` itself throws; and whatever the platform throws when a text or an array would be too large for it, which `hexToBytes`, `bytesToHex` and the legacy functions can meet on input of hundreds of megabytes.
 
 ```ts
 import { combine, SecretsError } from "secrets.js-grempe"
@@ -401,7 +406,7 @@ console.log(recover([first, "80132afcfe38ac93429cf046bb3f0373b94"]))
 | Deno and Bun | A smaller script: the 372 vectors, the arithmetic and the legacy entry point | GitHub Actions, on Linux |
 | Hermes, the engine of React Native | The same script | Only on a developer's machine, after `npm run build:hermes` |
 
-- The versions of Deno and Bun that the checks use are pinned in [.tool-versions](.tool-versions). Of Node.js 22 and 24, GitHub Actions takes the newest release.
+- The versions of Deno and Bun that the checks use are pinned in [.tool-versions](.tool-versions). The tests on Node.js 22, 24 and 26 use the newest release of each.
 - Hermes alone has no `crypto` object, so `split` throws `ERR_NO_RANDOM` there, and the script checks that it does. An application has to supply `crypto.getRandomValues()`. The library was not run inside a React Native application.
 - The package is also built into a small application with webpack, Vite, esbuild and Rollup, and each build is run.
 
@@ -423,7 +428,7 @@ Measured with `npm run benchmark` on an Apple M3 Max with Node.js 26.13. "Combin
 | 65,520 bytes | 255 of 255 | 4.6 s | 2.5 s |
 
 - The slow rows need a very large secret and very many shares together. To share something big, encrypt it and split the key.
-- A `combine` that fails takes as long as one that succeeds.
+- A `combine` that is refused because the shares do not make a valid secret has done the same work as one that succeeds.
 - A service that combines shares from people it does not trust should set its own limits on the number and the length of the shares, and should not call `combine` where a slow call does harm.
 
 ## Old shares: the legacy entry point
@@ -454,8 +459,8 @@ console.log(hex2str(combine(shares.slice(2))))
 
 | Function | What it does |
 |---|---|
-| `share(secretHex, numShares, threshold, options)` | Splits a secret, given as hex text, into shares of the old format. `numShares` is from 2 to 255 at 8 bits, and up to 1,048,575 at 20 bits. `threshold` is from 2 to `numShares`. The options: `bits`, the size of the field, from 3 to 20 and by default 8, and `padLength`, in bits, from 1 to 1024 and by default 128 |
-| `combine(shares)` | Returns the secret as hex text |
+| `share(secretHex, numShares, threshold, options)` | Splits a secret, given as hex text, into shares of the old format. `numShares` is from 2 to 255 at 8 bits, and up to 1,048,575 at 20 bits. `threshold` is from 2 to `numShares`. The options: `bits`, the size of the field, from 3 to 20 and by default 8, and `padLength`, in bits, from 1 to 1024 and by default 128. As in 2.x, 0 for either means the default |
+| `combine(shares)` | Returns the secret as hex text. An empty list gives an empty string, as in 2.x |
 | `newShare(id, shares)` | Makes the share with the given id from shares of a set. The id is a number, or a string that holds one in hex |
 | `extractShareComponents(share)` | Returns the `bits`, the `id` and the `data` of one share |
 | `str2hex(str, bytesPerChar)` and `hex2str(hex, bytesPerChar)` | Convert between a string and hex text, as 2.x does. `bytesPerChar` is from 1 to 6, and by default 2 |
@@ -465,6 +470,7 @@ What differs from 2.x:
 - `bits` and `padLength` are options of `share`, with the defaults shown. There is no `init()`, `getConfig()`, `setRNG()` or `random()`.
 - Every error the library throws is a `SecretsError` with a `code`, and the messages are not those of 2.x. The engine's own error for a result too long to hold passes through.
 - The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values.
+- `combine` takes the list of shares and nothing else. In 2.x it had a second parameter, which its documentation did not mention and its `newShare` used.
 - `share` tests the random source in every call, where 2.x tested it in `init()`: it draws 16 bytes for nothing else, and throws if all are zero. As in 2.x it also throws once its coefficients hold 128 zero bits in a row, but it counts them within one call, where 2.x counted from one call to the next.
 
 For the same arguments, and for `share` the same random bytes for its coefficients as 2.1.0 draws under Node, each function otherwise returns what 2.1.0 returns and throws where 2.1.0 throws. In a browser 2.1.0 draws four bytes for each coefficient, which this does not follow. The tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
@@ -473,7 +479,7 @@ The old share format has no check. Too few shares, a share of another secret or 
 
 ## The single-file builds
 
-`npm run build` also writes each entry point as one minified file with no imports: `dist/secrets.min.js` for the main entry point and `dist/legacy.min.js` for the legacy one. They are ES modules, for a page that loads the library without a bundler. The package holds them, but its entry points do not name them, so they are loaded by their path.
+`npm run build` also writes each entry point as one minified file with no imports: `dist/secrets.min.js` for the main entry point and `dist/legacy.min.js` for the legacy one. They are ES modules, for a page that loads the library without a bundler. The package holds them, but its entry points do not name them, so they cannot be imported by the name of the package. Load each by its own address or file path.
 
 Each of the two files has its own copy of everything, the `SecretsError` class too, and `legacy.min.js` does not export its copy. So with these files:
 
