@@ -171,12 +171,25 @@ function parse(share: unknown, where?: SecretsErrorDetails): Parsed {
     throw new SecretsError("ERR_SHARE_FORMAT", "not a share made by version 1.x or 2.x", where)
 }
 
+// The most entries a list of shares may have. The largest field, of 20
+// bits, has this many ids, so a longer list could only hold shares it holds
+// already.
+const MAX_LIST = 1_048_575
+
 // A list of shares is read as specification section 6.1 has the main entry
-// read one: its length once, and its entries by index, each of them once.
-// The array's iterator is not used. A hole in the list is a missing share.
-function listOf(shares: unknown): readonly unknown[] {
+// read one. Its length is read once, and must be a whole number. Its
+// entries are then copied, each read once and only as the list's own,
+// before any is examined: a hole is not a share, whatever a prototype holds
+// at that index. The array's iterator is not used. The copy gets its
+// entries by add(), so that it is read back from itself and not from a
+// prototype either.
+function listOf(shares: unknown): unknown[] {
     if (!Array.isArray(shares)) refuse("shares must be an array")
-    return shares
+    const count: unknown = shares.length
+    if (!isWhole(count, 0, MAX_LIST)) refuse("shares must be an array of at most 1,048,575 shares")
+    const entries: unknown[] = []
+    for (let i = 0; i !== count; i++) add(entries, Object.hasOwn(shares, i) ? shares[i] : undefined)
+    return entries
 }
 
 function mismatch(message: string): never {
@@ -389,7 +402,8 @@ export function share(
  *
  * @param shares The shares, in any order. A share given twice counts once.
  * @returns The secret, as hex digits.
- * @throws SecretsError `ERR_ARGUMENT` if `shares` is not an array,
+ * @throws SecretsError `ERR_ARGUMENT` if `shares` is not an array, or has
+ *   more than 1,048,575 entries,
  *   `ERR_SHARE_FORMAT` (with `index`) for something that is not a share, and
  *   `ERR_SHARE_MISMATCH` for shares that cannot belong together: different
  *   `bits`, different lengths, or one id with two different data.

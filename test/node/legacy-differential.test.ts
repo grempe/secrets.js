@@ -850,6 +850,38 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
             expect(() => call("newShare", [3, likeAList])).toThrow(SecretsError)
         })
 
+        it("a list whose length is not a whole number is refused, where the published package reads what it can", () => {
+            // Only an object that stands in for an array can have such a
+            // length. The published package takes NaN and -1 for an empty
+            // list, and 2.5 and "2" for a list of the entries below them.
+            const shares = ["8011c0ffee", "8022c0ffee"]
+            // Every index is answered with one of the two shares.
+            const claiming = (length: unknown): string[] =>
+                new Proxy([...shares], {
+                    get: (target, key, receiver) => {
+                        if (key === "length") return length
+                        if (typeof key === "string" && /^\d+$/.test(key)) return shares[Number(key) % 2]
+                        return Reflect.get(target, key, receiver) as unknown
+                    },
+                })
+            const combined = call("combine", [shares])
+            const third = call("newShare", [3, shares])
+            expect(referenceCall(published, "combine", [claiming(Number.NaN)])).toBe("")
+            expect(referenceCall(published, "combine", [claiming(-1)])).toBe("")
+            expect(referenceCall(published, "combine", [claiming(2.5)])).toBe(combined)
+            expect(referenceCall(published, "combine", [claiming("2")])).toBe(combined)
+            expect(referenceCall(published, "newShare", [3, claiming("2")])).toBe(third)
+            for (const length of [Number.NaN, -1, 2.5, "2"]) {
+                expect(() => call("combine", [claiming(length)]), String(length)).toThrow(SecretsError)
+                expect(() => call("newShare", [3, claiming(length)]), String(length)).toThrow(SecretsError)
+            }
+            // A hole in a real array is refused by both.
+            // biome-ignore lint/suspicious/noSparseArray: the hole is the point
+            const holed = [shares[0], , shares[1]]
+            expect(() => referenceCall(published, "combine", [holed])).toThrow()
+            expect(() => call("combine", [holed])).toThrow(SecretsError)
+        })
+
         it("an id that is neither a number nor a string is refused, where the published package converts it", () => {
             const shares = ["8011c0ffee", "8022c0ffee"]
             const third = call("newShare", [3, shares])

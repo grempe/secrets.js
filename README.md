@@ -471,6 +471,7 @@ What differs from 2.x:
 - `bits` and `padLength` are options of `share`, with the defaults shown. There is no `init()`, `getConfig()`, `setRNG()` or `random()`.
 - Every error the library throws is a `SecretsError` with a `code`, and the messages are not those of 2.x. The engine's own error for a result too long to hold passes through.
 - The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values.
+- A list of more than 1,048,575 entries is refused with `ERR_ARGUMENT`. That is the most shares the largest field has, so a longer list could only hold shares it holds already.
 - `combine` takes the list of shares and nothing else. In 2.x it had a second parameter, which its documentation did not mention and its `newShare` used.
 - `share` tests the random source in every call, where 2.x tested it in `init()`: it draws 16 bytes for nothing else, and throws if all are zero. As in 2.x it also throws once its coefficients hold 128 zero bits in a row, but it counts them within one call, where 2.x counted from one call to the next.
 

@@ -57,6 +57,8 @@ const optionsBare = { labels: false }
 const oldShares = withSameRandom(() => legacy.share("000102030405060708090a0b0c0d0e0f", 6, 3))
 const oldShares10 = withSameRandom(() => legacy.share("abc", 6, 5, { bits: 10 }))
 const options10 = { bits: 10 }
+// biome-ignore lint/suspicious/noSparseArray: the hole is the point
+const oldHoled = [oldShares[0], , oldShares[2], oldShares[3], oldShares[4]] as string[]
 
 const MAIN: readonly Call[] = [
     ["split, 2 of 3", () => withRandomBytes(random23, () => main.split(secret23, { shares: 3, threshold: 2 }))],
@@ -85,6 +87,8 @@ const LEGACY: readonly Call[] = [
     ["combine, 6 shares", () => legacy.combine(oldShares)],
     ["combine, 6 shares with bits 10", () => legacy.combine(oldShares10)],
     ["combine, refused", () => legacy.combine(["not a share"])],
+    ["combine, a list with a hole", () => legacy.combine(oldHoled)],
+    ["newShare, a list with a hole", () => legacy.newShare(9, oldHoled)],
     ["newShare, from 6 shares", () => legacy.newShare(9, oldShares)],
     ["newShare, from 6 shares with bits 10", () => legacy.newShare("3ff", oldShares10)],
     ["extractShareComponents", () => legacy.extractShareComponents(LEGACY_SHARE)],

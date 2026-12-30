@@ -18,6 +18,7 @@ import {
     withCoefficientBytes,
 } from "./conformance/legacy.ts"
 import { withoutCrypto, withoutGetRandomValues, withRandomSource } from "./conformance/random.ts"
+import { withProperty } from "./planted.ts"
 
 // The legacy entry point: the API of versions 1.x and 2.x (specification
 // section 6.3).
@@ -812,6 +813,78 @@ describe("combine() and newShare()", () => {
         expect(combine(empty)).toBe("")
         expect(refusal("newShare", 4, empty)).toEqual(argument("shares must hold at least one share"))
         expect(reads).toEqual(["length", "length"])
+    })
+
+    // Specification section 6.1, as the main entry point reads a list: a
+    // place that was never filled is not a share, and nothing on a
+    // prototype can stand in for it.
+    it("has no share where the list has a hole, whatever a prototype has at that position", () => {
+        // biome-ignore lint/suspicious/noSparseArray: the hole is the point
+        const holed = [five[0], , five[2]] as string[]
+        const refused = { code: "ERR_SHARE_FORMAT", index: 1 }
+        // Without anything planted, and first: see planted-entries.test.ts.
+        expect(refusal("combine", holed)).toEqual(notAShare(1))
+        expect(refusal("newShare", 4, holed)).toEqual(notAShare(1))
+        for (const target of [Array.prototype, Object.prototype]) {
+            // The missing share of the set, and a share of another secret.
+            for (const planted of [five[1], ten[0]]) {
+                const thrown = withProperty(target, "1", { value: planted, writable: true }, () => [
+                    thrownBy(() => combine(holed)),
+                    thrownBy(() => newShare(4, holed)),
+                ])
+                expect(thrown[0]).toBeInstanceOf(SecretsError)
+                expect(thrown[0]).toMatchObject(refused)
+                expect(thrown[1]).toMatchObject(refused)
+            }
+            // A getter there is never asked, so what it throws never comes out.
+            let asked = 0
+            const getter = {
+                get(): never {
+                    asked++
+                    throw new RangeError("planted")
+                },
+            }
+            const thrown = withProperty(target, "1", getter, () => [
+                thrownBy(() => combine(holed)),
+                thrownBy(() => newShare(4, holed)),
+            ])
+            expect(thrown[0]).toMatchObject(refused)
+            expect(thrown[1]).toMatchObject(refused)
+            expect(asked).toBe(0)
+        }
+        // With the place filled, the same plants change nothing.
+        const whole = [five[0], five[1], five[2]]
+        const results = withProperty(Array.prototype, "1", { value: ten[0], writable: true }, () => [
+            combine(whole),
+            newShare(4, whole),
+        ])
+        expect(results).toEqual([secret, five[3]])
+    })
+
+    it("refuses a list whose length is not a whole number of shares there can be, and reads nothing more of it", () => {
+        const refused = argument("shares must be an array of at most 1,048,575 shares")
+        // A real array has none of these lengths but the last two. An object
+        // that stands in for one can claim any, and a list that long, or
+        // one without an end, would never be read to its end.
+        const lengths = [Number.NaN, 2.5, -1, "2", Number.POSITIVE_INFINITY, 4_294_967_295, 1_048_576]
+        for (const length of lengths) {
+            const reads: string[] = []
+            const list = new Proxy([five[0], five[1], five[2]], {
+                get(_target, key) {
+                    if (typeof key === "string") reads.push(key)
+                    return key === "length" ? length : five[Number(key) % 3]
+                },
+            })
+            expect(refusal("combine", list), String(length)).toEqual(refused)
+            expect(refusal("newShare", 4, list), String(length)).toEqual(refused)
+            expect(reads, String(length)).toEqual(["length", "length"])
+        }
+        // An array that long with nothing in it is refused the same.
+        expect(refusal("combine", new Array(1_048_576))).toEqual(refused)
+        // A list far longer than the number of its different shares is fine.
+        const repeated = Array.from({ length: 600 }, (_, i) => five[i % 3] as string)
+        expect(combine(repeated)).toBe(secret)
+        expect(newShare(4, repeated)).toBe(five[3])
     })
 
     it("does not change the list it is given", () => {
