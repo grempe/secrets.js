@@ -8,20 +8,23 @@ The entries of released versions are kept as they were written. Where one speaks
 
 ## 3.0.0, in development
 
-Not released. It is being built on the `next` branch, and that branch cannot split or combine a secret yet.
+Not released. It is being built on the `next` branch. That branch can read and write the shares of 1.x and 2.x, and cannot make or combine shares in the new format yet.
 
 ### Done on the branch so far
 
 - Added the specification of version 3.0, [docs/specification.md](docs/specification.md): the new share format, the API, what is and is not protected, and the tools the project uses.
 - Added the 367 test vectors that an implementation of the new format must pass, in `test/fixtures`.
 - [Breaking] Removed the 2.x library: `secrets.js`, `secrets.min.js`, the type declarations `secrets.js.d.ts`, the Jasmine specs, the examples and the benchmark. Their replacement is not written yet.
-- The package is now an ES module written in TypeScript, with two entry points: `secrets.js-grempe` and `secrets.js-grempe/legacy`. So far the first exports only the `SecretsError` class and the second exports nothing.
+- The package is now an ES module written in TypeScript, with two entry points: `secrets.js-grempe` and `secrets.js-grempe/legacy`. So far the first exports only the `SecretsError` class.
 - A new test suite, on Vitest, with 100% coverage of `src/` required. It runs on Node.js 22, 24 and 26, in Chromium, Firefox and WebKit, and in the Cloudflare Workers runtime.
-- A smaller script, which will run the test vectors, runs on Deno and Bun in CI, and on Hermes on a developer's machine after `npm run build:hermes`.
+- A smaller script runs on Deno and Bun in CI, and on Hermes on a developer's machine after `npm run build:hermes`. It checks the arithmetic and the legacy entry point, and will run the test vectors.
 - Mutation tests, checks of the package that would be published, and builds with four bundlers.
 - The versions of the command-line tools are pinned in `.tool-versions`, for [mise](https://mise.jdx.dev).
 - The README is rewritten for this branch. A test type checks and runs its TypeScript and JavaScript samples, and checks that each command it shows exists in the project.
 - The changelog moved from the README to this file.
+- Added the `secrets.js-grempe/legacy` entry point, which reads and writes the shares of 1.x and 2.x, with `share`, `combine`, `newShare`, `extractShareComponents`, `str2hex` and `hex2str`. For the same arguments, and for `share` the same random bytes, each returns what 2.1.0 returns and throws where 2.1.0 throws. Tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
+- [Breaking] In the legacy entry point `bits` and `padLength` are options of `share()`, and every error is a `SecretsError`, with a message that is not the one 2.x gave. A list of shares that is not an array, and a `newShare()` id that is neither a number nor a string, are refused where 2.x converted some of them. A random source that returns only zeros is no longer detected.
+- Added the arithmetic of the new share format, and of the old one, written without branches or table lookups that depend on secret values. It is checked on every platform the tests run on. Nothing exports it yet.
 
 ### Planned for the release
 
@@ -32,7 +35,6 @@ These come from the specification and are not built yet.
 - [Breaking] ES module only, for Node.js 22.12 or later.
 - [Breaking] `init()`, `getConfig()`, `setRNG()` and `random()` are removed. Random bytes come only from the platform's `crypto.getRandomValues()`.
 - Shares are checked: a share that was mistyped, cut short or changed, shares from different splits, and too few shares give an error instead of a wrong secret.
-- Shares of 1.x and 2.x are read and written through the `secrets.js-grempe/legacy` entry point, with `share`, `combine`, `newShare`, `extractShareComponents`, `str2hex` and `hex2str`.
 
 ## 2.x
 

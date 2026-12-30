@@ -2,7 +2,7 @@
 
 [Shamir's secret sharing](https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing) for JavaScript. A secret is split into shares, and a number of them that you choose, the threshold, is needed to get the secret back.
 
-> **This is the `next` branch, where version 3.0 is being built.** Nothing on this branch is released, and it cannot split or combine a secret yet. To use the library today, install the current release.
+> **This is the `next` branch, where version 3.0 is being built.** Nothing on this branch is released. It can read and write the shares of 1.x and 2.x, and it cannot make or combine shares in the new format yet. To use the library today, install the current release.
 
 ## Current release
 
@@ -34,7 +34,46 @@ After 3.0.0 is released, 2.x gets security fixes for 12 months and 1.x gets none
 
 - The specification, and the 367 test vectors that any implementation of the format must pass, in [test/fixtures](test/fixtures).
 - The project's tools: the build, the tests and the checks below.
-- The error class the library will throw. No other library code is written yet.
+- The error class the library throws, `SecretsError`.
+- The `secrets.js-grempe/legacy` entry point, shown below.
+- The arithmetic that the new format will use. Nothing exports it yet: `split`, `combine` and the rest of the main entry point are not written.
+
+### The legacy entry point
+
+`secrets.js-grempe/legacy` has six functions of 2.x: `share`, `combine`, `newShare`, `extractShareComponents`, `str2hex` and `hex2str`. They read the shares that 1.x and 2.x made, and make shares that 1.x and 2.x read.
+
+```ts
+import { combine, hex2str, newShare, share, str2hex } from "secrets.js-grempe/legacy"
+
+// Two of the three shares that version 2.1.0 made of the text "hi".
+const first = "80132afcfe38ac93429cf046bb3f0373b94"
+const third = "80356ec4c3883465c7b4c0cbdca0d8b4d71"
+console.log(hex2str(combine([first, third])))
+// => hi
+
+// A fourth share for that set.
+const fourth = newShare(4, [first, third])
+console.log(fourth)
+// => 804c8861bab1203d0a41b10b1f3e70cecbf
+console.log(hex2str(combine([fourth, third])))
+// => hi
+
+// New shares in the old format: any 3 of these 5 give the secret back.
+const shares = share(str2hex("hi"), 5, 3, { bits: 8, padLength: 128 })
+console.log(hex2str(combine(shares.slice(2))))
+// => hi
+```
+
+What differs from 2.x:
+
+- `bits` and `padLength` are options of `share`, with the defaults shown. There is no `init()`, `getConfig()`, `setRNG()` or `random()`.
+- Every error is a `SecretsError` with a `code`, and the messages are not those of 2.x.
+- The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values.
+- A random source that returns only zeros is not detected. 2.x refused it after 128 zero bits.
+
+For the same arguments, and for `share` the same random bytes, each function otherwise returns what 2.1.0 returns and throws where 2.1.0 throws. The tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
+
+The old share format has no check. Too few shares, a share of another secret or a changed share can give a wrong secret and no error.
 
 ## Working on this branch
 
