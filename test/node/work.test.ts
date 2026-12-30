@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { hmacSha256 } from "../../src/hmac.ts"
 import { combine, newShare, type SecretsError, split } from "../../src/index.ts"
 import { build, CHECK, HEADER, tagOf } from "../../src/share.ts"
 import { withRandomBytes, withRandomSource } from "../conformance/random.ts"
@@ -473,6 +474,28 @@ describe("working memory", () => {
         expect((thrownBy(() => newShare(1, altered)) as SecretsError).code).toBe("ERR_COMBINE_FAILED")
         expect(describe_()).toEqual([...wiped, ...atTheEnd])
         expect(allZero()).toBe(true)
+    })
+
+    it("is wiped inside HMAC when the key is longer than a block, and so is hashed first", () => {
+        noted.wiped.length = 0
+        const mac = hmacSha256(new Uint8Array(65).fill(0xaa), Uint8Array.of(1, 2, 3))
+        expect(describe_()).toEqual([
+            // The hash of the key and the hashed key, the two hashes of
+            // HMAC, and then the key's block, the two messages and the
+            // inner digest.
+            ...sha(65),
+            "Uint8Array 32",
+            ...sha(64 + 3),
+            ...sha(64 + 32),
+            "Uint8Array 64",
+            "Uint8Array 67",
+            "Uint8Array 96",
+            "Uint8Array 32",
+        ])
+        expect(allZero()).toBe(true)
+        expect(holding("aa".repeat(64))).toBe(1)
+        // What is returned is not wiped.
+        expect(mac.some((byte) => byte !== 0)).toBe(true)
     })
 
     it("is not needed when combine refuses the list or a share: nothing secret was worked out", () => {

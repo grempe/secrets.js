@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest"
 import { SecretsError, type SecretsErrorCode, type SecretsErrorDetails } from "../src/index.ts"
 import { refused, runList, runVectors } from "./conformance/cases.ts"
-import { EXPECTED, EXPECTED_TOTAL, FILES, LISTS, summarize, type VectorFile } from "./conformance/vectors.ts"
+import { EXPECTED_TOTAL, FILES, LISTS, summarize, type VectorFile } from "./conformance/vectors.ts"
 
 // Every case of specification section 5, run against the main entry point
-// on this platform.
+// on this platform. A case that is not as its vector says throws, with the
+// file, the list and the name of the case.
 describe("the main entry point", () => {
-    for (const [position, file] of FILES.entries()) {
-        it.each(LISTS)(`does what every case of ${file.name} says: %s`, (list) => {
-            expect(runList(file, list)).toBe(EXPECTED[list][position])
+    it("does what each of the 372 conformance vectors says", { timeout: 120_000 }, () => {
+        expect(runVectors()).toEqual({
+            total: 372,
+            lines: [
+                "vectors.json: split 17, splitInvalid 20, combine 35, newShare 30, invalid 253",
+                "vectors-large.json: split 1, splitInvalid 2, combine 4, newShare 0, invalid 10",
+            ],
         })
-    }
+    })
 
-    it("was run on 372 cases", () => {
-        expect(runVectors().total).toBe(372)
+    it("is not passed by a list that was not run", () => {
+        expect(runList(FILES[1], "newShare")).toBe(0)
+        expect(runList(FILES[0], "splitInvalid")).toBe(20)
     })
 })
 

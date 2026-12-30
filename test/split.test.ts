@@ -7,6 +7,10 @@ import { bytesFromHex, hex, THREE_OF_FIVE, TWO_OF_THREE } from "./samples.ts"
 type Options = Parameters<typeof split>[1]
 
 const secret = bytesFromHex("00c0ffee")
+
+// For the tests at the size limits. They take a fraction of a second, and
+// many times that when the mutation tests run them on instrumented code.
+const LONG = 120_000
 const good = { shares: 3, threshold: 2 }
 
 /** Calls split() with a random source that counts what is drawn, and gives ones. */
@@ -51,7 +55,7 @@ describe("split", () => {
             [255, 2],
             [255, 255],
         ] as const) {
-            const made = split(secret, { shares, threshold })
+            const made = split(secret, { shares, threshold, padTo: 1 })
             expect(made.map((share) => inspect(share).id)).toEqual(Array.from({ length: shares }, (_, i) => i + 1))
             expect(Array.isArray(made)).toBe(true)
             expect(hex(combine(made.slice(shares - threshold)))).toBe("00c0ffee")
@@ -95,7 +99,7 @@ describe("split", () => {
         expect(hex(combine(shares))).toBe("07".repeat(size))
     })
 
-    it("takes the largest secret, 65,520 bytes, and no larger", () => {
+    it("takes the largest secret, 65,520 bytes, and no larger", { timeout: LONG }, () => {
         const largest = new Uint8Array(65_520).fill(0xa5)
         const shares = split(largest, { shares: 2, threshold: 2 })
         expect(inspect(shares[0] as string).dataBytes).toBe(65_536)
@@ -233,7 +237,8 @@ describe("split", () => {
 
     it("takes the smallest and the largest of each number", () => {
         expect(split(secret, { shares: 2, threshold: 2, padTo: 1 }).length).toBe(2)
-        expect(split(secret, { shares: 255, threshold: 255, padTo: 1024 }).length).toBe(255)
+        expect(split(secret, { shares: 255, threshold: 255, padTo: 1 }).length).toBe(255)
+        expect(split(secret, { shares: 3, threshold: 2, padTo: 1024 }).length).toBe(3)
     })
 
     it("takes an option that is undefined as one that is absent", () => {

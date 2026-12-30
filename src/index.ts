@@ -22,6 +22,7 @@ import {
     MAX_SHARE,
     MIN_SHARE,
     SECRET_AT,
+    SET_ID,
     SET_ID_AT,
     TAG,
     THRESHOLD_AT,
@@ -128,7 +129,7 @@ export function split(
 
     // The set id and the key. A source that fills nothing gives zeros, and
     // every share would then be the payload itself (section 3, step 2).
-    const seed = randomBytes(HEADER - SET_ID_AT + KEY)
+    const seed = randomBytes(SET_ID + KEY)
     let bits = 0
     for (let i = 0; i !== seed.length; i++) bits |= seed[i] as number
     if (bits === 0) throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros")
@@ -137,9 +138,9 @@ export function split(
     try {
         const shown = showThreshold ? threshold : 0
         const header = new Uint8Array(HEADER)
-        copyBytes(header, SET_ID_AT, seed, HEADER - SET_ID_AT)
+        copyBytes(header, SET_ID_AT, seed, SET_ID)
         const payload = keep(used, new Uint8Array(length))
-        copyBytes(payload, TAG, seed.subarray(HEADER - SET_ID_AT), KEY)
+        copyBytes(payload, TAG, seed.subarray(SET_ID), KEY)
         payload[THRESHOLD_AT] = threshold
         copyBytes(payload, SECRET_AT, secret, size)
         payload[SECRET_AT + size] = 0x80
@@ -200,7 +201,7 @@ function load(shares: unknown): Uint8Array[] {
     for (let i = 0; i !== count; i++) {
         const bytes = decoded[i] as Uint8Array
         if (bytes.length !== size || bytes[1] !== first[1]) mismatch()
-        if (differ(bytes.subarray(SET_ID_AT), first.subarray(SET_ID_AT), HEADER - SET_ID_AT) !== 0) mismatch()
+        if (differ(bytes.subarray(SET_ID_AT), first.subarray(SET_ID_AT), SET_ID) !== 0) mismatch()
         const id = bytes[2] as number
         const seen = seenAt[id] as number
         if (seen === 0) {
@@ -298,16 +299,14 @@ function accept(curve: Curve, payload: Uint8Array, used: Memory[]): number {
     for (let m = 1; m !== k; m++) fault |= anyBit(rows[m] as Row) & ((threshold - 1 - m) >> 31)
     // Step 8: the last byte that is not zero is 0x80, after at least one
     // byte of secret. Every byte from the secret's first on is read.
-    let found = 0
     let end = 0
     let marker = 0
-    for (let i = length - 1; i >= SECRET_AT; i--) {
+    for (let i = SECRET_AT; i !== length; i++) {
         const byte = payload[i] as number
+        // All ones when the byte is not zero: it is then the last so far.
         const notZero = (0 - byte) >> 31
-        const last = notZero & ~found
-        end |= i & last
-        marker |= byte & last
-        found |= notZero
+        end = (end & ~notZero) | (i & notZero)
+        marker = (marker & ~notZero) | (byte & notZero)
     }
     fault |= (end - SECRET_AT - 1) >> 31
     fault |= marker ^ 0x80

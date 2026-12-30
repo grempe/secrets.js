@@ -28,6 +28,11 @@ const [label1] = TWO_OF_THREE.labelled as [string]
 const shown = THREE_OF_FIVE.result[0] as string
 const shownLabel = THREE_OF_FIVE.labelled[0] as string
 
+// For the tests that go through many thousands of texts, or texts at the
+// size limits. They take a fraction of a second, and many times that when
+// the mutation tests run them on instrumented code.
+const LONG = 120_000
+
 function refusal(fn: () => unknown): { message: string; properties: object } {
     const thrown = thrownBy(fn)
     expect(thrown).toBeInstanceOf(SecretsError)
@@ -129,7 +134,7 @@ describe("shareToBytes and bytesToShare", () => {
         expect(bytesToShare(shareToBytes(shown))).toBe(shownLabel)
     })
 
-    it("take the shortest share and the longest, and none shorter or longer", () => {
+    it("take the shortest share and the longest, and none shorter or longer", { timeout: LONG }, () => {
         const shortest = bytesFromHex(SHORTEST.result[0] as string)
         expect(shortest.length).toBe(28)
         expect(bytesToShare(shortest, { labels: false })).toBe(SHORTEST.result[0])
@@ -243,7 +248,7 @@ describe("the text of a share", () => {
         }
     }
 
-    it("may have any of the 43 ignored characters anywhere, in either form", () => {
+    it("may have any of the 43 ignored characters anywhere, in either form", { timeout: LONG }, () => {
         expect(IGNORED.length).toBe(43)
         expect(new Set(IGNORED).size).toBe(43)
         for (const code of IGNORED) {
@@ -263,7 +268,7 @@ describe("the text of a share", () => {
         expect(hex(combine([label1.split("").join(all), two]))).toBe(TWO_OF_THREE.secret)
     })
 
-    it("may have none of the other 65,493 UTF-16 code units", () => {
+    it("may have none of the other 65,493 UTF-16 code units", { timeout: LONG }, () => {
         const ignored: number[] = []
         for (let code = 0; code < 65_536; code++) {
             const c = String.fromCharCode(code)
@@ -362,6 +367,40 @@ describe("the text of a share", () => {
         }
     })
 
+    it("is in the labelled form only when its first character is v or V", () => {
+        // A "v" anywhere else does not make it one: this is bare hex with a
+        // character that is not a hex digit.
+        for (const text of ["0v4_", "0v3_end", `0${label1}`, `0v4_${"0".repeat(60)}`, "wv4_", "\u0076\u0301v4_"]) {
+            expect((thrownBy(() => inspect(text)) as SecretsError).code, text).toBe("ERR_SHARE_FORMAT")
+        }
+        // The characters that differ from "v" or "V" in one bit, and the two
+        // that differ from them in the bit that makes a letter lower case.
+        for (const code of [
+            0x77, 0x74, 0x72, 0x7e, 0x66, 0x36, 0xf6, 0x57, 0x54, 0x52, 0x5e, 0x46, 0x16, 0xd6, 0x176, 0x2076,
+        ]) {
+            const text = `${String.fromCharCode(code)}4_`
+            expect((thrownBy(() => inspect(text)) as SecretsError).code, text).not.toBe("ERR_SHARE_VERSION")
+        }
+        expect((thrownBy(() => inspect("v4_")) as SecretsError).code).toBe("ERR_SHARE_VERSION")
+        expect((thrownBy(() => inspect("V4_")) as SecretsError).code).toBe("ERR_SHARE_VERSION")
+    })
+
+    it("is read as hex whatever its digits are: all zeros are digits like any other", () => {
+        // In the bare form, 28 bytes of zeros have the version 0.
+        expect(refusal(() => inspect("00".repeat(28)))).toEqual({
+            message: "the share is of a version this library does not know",
+            properties: { code: "ERR_SHARE_VERSION" },
+        })
+        // In the labelled form, data and a check of zeros do not match.
+        expect(refusal(() => inspect(`v3_set00000000_share1_${"00".repeat(21)}_end`))).toEqual({
+            message: "the check of the share does not match: the share was damaged or mistyped",
+            properties: { code: "ERR_SHARE_CHECKSUM" },
+        })
+        expect(refusal(() => inspect(`v3_set00000000_share1_need2_${"00".repeat(21)}_end`)).properties).toEqual({
+            code: "ERR_SHARE_CHECKSUM",
+        })
+    })
+
     it("is incomplete when a labelled share does not end with _end", () => {
         for (const text of [
             "v3_",
@@ -396,7 +435,7 @@ describe("the text of a share", () => {
         expect(refusal(() => inspect(label1.slice(1))).properties).toEqual({ code: "ERR_LEGACY_SHARE" })
     })
 
-    it("may have 262,188 characters and no more, counted as code points", () => {
+    it("may have 262,188 characters and no more, counted as code points", { timeout: LONG }, () => {
         const padded = (length: number, filler: string): string => one + filler.repeat(length - one.length)
         expect(accepts(padded(262_188, " "))).toBe(true)
         expect(accepts(padded(262_188, "\u00a0"))).toBe(true)
@@ -440,7 +479,7 @@ describe("a damaged share", () => {
         ["bare", one],
         ["labelled", label1],
         ["labelled with the threshold shown", shownLabel],
-    ])("is refused whichever one character is changed or left out: %s", (_, text) => {
+    ])("is refused whichever one character is changed or left out: %s", { timeout: LONG }, (_, text) => {
         let cases = 0
         const check = (damaged: string, what: string): void => {
             const thrown = thrownBy(() => combine([damaged, two])) as SecretsError
@@ -463,7 +502,7 @@ describe("a damaged share", () => {
         expect(cases).toBeGreaterThanOrEqual(text.length * OTHERS.length)
     })
 
-    it("is refused when two neighbouring characters are swapped", () => {
+    it("is refused when two neighbouring characters are swapped", { timeout: LONG }, () => {
         for (const text of [one, label1]) {
             for (let at = 0; at + 1 < text.length; at++) {
                 if (text.charAt(at) === text.charAt(at + 1)) continue
@@ -476,7 +515,7 @@ describe("a damaged share", () => {
         }
     })
 
-    it("is refused when it is cut short anywhere", () => {
+    it("is refused when it is cut short anywhere", { timeout: LONG }, () => {
         for (const text of [one, label1]) {
             for (let length = 0; length < text.length; length++) {
                 const thrown = thrownBy(() => combine([text.slice(0, length), two])) as SecretsError
@@ -506,13 +545,17 @@ describe("hexToBytes and bytesToHex", () => {
     })
 
     // The text is built some thousands of characters at a time.
-    it.each([1, 2047, 2048, 2049, 4095, 4096, 4097, 6144, 10_000, 70_000])("convert %i bytes", (length) => {
-        const bytes = Uint8Array.from({ length }, (_, i) => (i * 7 + (i >> 8)) & 255)
-        const text = bytesToHex(bytes)
-        expect(text.length).toBe(2 * length)
-        expect(text).toBe(hex(bytes))
-        expect(hexToBytes(text)).toEqual(bytes)
-    })
+    it.each([1, 2047, 2048, 2049, 4095, 4096, 4097, 6144, 10_000, 70_000])(
+        "convert %i bytes",
+        { timeout: LONG },
+        (length) => {
+            const bytes = Uint8Array.from({ length }, (_, i) => (i * 7 + (i >> 8)) & 255)
+            const text = bytesToHex(bytes)
+            expect(text.length).toBe(2 * length)
+            expect(text).toBe(hex(bytes))
+            expect(hexToBytes(text)).toEqual(bytes)
+        },
+    )
 
     it("bytesToHex reads the bytes a view shows, at its true length, and leaves them as they were", () => {
         class Liar extends Uint8Array {

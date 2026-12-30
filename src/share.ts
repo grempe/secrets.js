@@ -17,6 +17,8 @@ export const VERSION = 3
 export const HEADER = 7
 /** Where the set id starts in a share's bytes. */
 export const SET_ID_AT = 3
+/** The bytes of a set id. */
+export const SET_ID = 4
 /** Bytes of a share's check, after its data. */
 export const CHECK = 4
 /** Bytes of the tag, at the start of the payload. Bytes of the key, after it. */
@@ -59,7 +61,6 @@ const IGNORED = /[\t-\r \u0085\u00a0\u00ad\u061c\u1680\u2000-\u200f\u2028-\u202f
 // A share of 1.x or 2.x starts with its bits setting, 3 to 20, as one
 // base-36 digit.
 const LEGACY = /^[3-9a-kA-K]/
-const LABELLED = /^[vV]/
 const LABEL_VERSION = /^[vV](0|[1-9][0-9]{0,2})_/
 const LABEL_END = /_[eE][nN][dD]$/
 // The data part is matched only as "no underscore". Its digits are checked
@@ -101,7 +102,7 @@ export function build(shown: number, id: number, header: Uint8Array, data: Uint8
     bytes[0] = VERSION
     bytes[1] = shown
     bytes[2] = id
-    copyBytes(bytes, SET_ID_AT, header.subarray(SET_ID_AT), HEADER - SET_ID_AT)
+    copyBytes(bytes, SET_ID_AT, header.subarray(SET_ID_AT), SET_ID)
     bytes.set(data, HEADER)
     copyBytes(bytes, end, checkOf(bytes, end), CHECK)
     return bytes
@@ -161,7 +162,7 @@ function labelled(text: string, where: SecretsErrorDetails | undefined): Uint8Ar
     const setId = parts[1] as string
     const id = Number(parts[2])
     // Zero when the share does not show its threshold.
-    const shown = parts[3] === undefined ? 0 : Number(parts[3])
+    const shown = Number(parts[3] ?? 0)
     const rest = parts[4] as string
     const digits = rest.length
     if (id > 255 || shown === 1 || shown > 255) malformed(NOT_A_SHARE, where)
@@ -172,7 +173,7 @@ function labelled(text: string, where: SecretsErrorDetails | undefined): Uint8Ar
     bytes[0] = VERSION
     bytes[1] = shown
     bytes[2] = id
-    fromHex(bytes, SET_ID_AT, setId, 0, HEADER - SET_ID_AT)
+    fromHex(bytes, SET_ID_AT, setId, 0, SET_ID)
     if (fromHex(bytes, HEADER, rest, 0, digits / 2) < 0) malformed(NOT_A_SHARE, where)
     return bytes
 }
@@ -193,7 +194,9 @@ export function decode(share: unknown, where: SecretsErrorDetails | undefined): 
             where,
         )
     }
-    const bytes = LABELLED.test(text) ? labelled(text, where) : bare(text, where)
+    // "v" or "V" first: the labelled form. 0x20 is the bit that makes an
+    // ASCII letter lower case, and no other character becomes "v" with it.
+    const bytes = (text.charCodeAt(0) | 0x20) === 0x76 ? labelled(text, where) : bare(text, where)
     verify(bytes, where)
     return bytes
 }
@@ -219,12 +222,12 @@ export function write(bytes: Uint8Array, labels: boolean): string {
  */
 export function tagOf(shown: number, header: Uint8Array, payload: Uint8Array): Uint8Array {
     const label = TAG_LABEL.length
-    const message = new Uint8Array(label + 2 + HEADER - SET_ID_AT + payload.length - THRESHOLD_AT)
+    const message = new Uint8Array(label + 2 + SET_ID + payload.length - THRESHOLD_AT)
     message.set(TAG_LABEL)
     message[label] = VERSION
     message[label + 1] = shown
-    copyBytes(message, label + 2, header.subarray(SET_ID_AT), HEADER - SET_ID_AT)
-    message.set(payload.subarray(THRESHOLD_AT), label + 2 + HEADER - SET_ID_AT)
+    copyBytes(message, label + 2, header.subarray(SET_ID_AT), SET_ID)
+    message.set(payload.subarray(THRESHOLD_AT), label + 2 + SET_ID)
     const mac = hmacSha256(payload.subarray(TAG, TAG + KEY), message)
     wipe(message)
     return mac
