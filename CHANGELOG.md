@@ -34,12 +34,11 @@ Not released. It is being built on the `next` branch. That branch makes and comb
 - All 372 test vectors run in the test suite and in the script for Deno, Bun and Hermes.
 - Tests check that combining does the same operations whatever the shares contain and whether they are accepted or not, and that the library wipes its copies of the secret.
 - `npm run timing` times combining against the threshold of the shares and against what is wrong with them, for use before a release. `npm run benchmark` times `split` and `combine` at the sizes of the table in section 7.1 of the specification.
-
-### Planned for the release
-
-Not written yet:
-
-- A guide for moving from 2.x to 3.0, and the full documentation of the new API.
+- The README is the full documentation of 3.0: what the format protects and what it does not, each function with its arguments, defaults, limits and errors, the two text forms of a share, what may change when a share is copied, splitting a share again, the error codes, the platforms, and the time large calls take.
+- Added [docs/migrating-from-2.x.md](docs/migrating-from-2.x.md), the guide for moving from 2.x: which call becomes which, what has no equivalent, how to keep using old shares, how to move a secret from old shares to new ones, and what CommonJS code has to do.
+- `SECURITY.md` says which versions are supported before and after 3.0.0, and what the new format protects and what it does not.
+- The test of the documentation now covers the README, the guide and `SECURITY.md`. Besides the samples and the commands, it checks that a function named with its parameters has those parameters in the code, in this version or in the published 2.1.0, that every link to a file or a heading of the repository leads somewhere, and it runs CommonJS samples.
+- The package check and the bundler checks use both entry points, not only load them, and the package check runs the two single-file builds.
 
 ## 2.x
 
