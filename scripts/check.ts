@@ -3,8 +3,12 @@
 //   npm run check             everything
 //   npm run check:quick       the same without the mutation tests
 //
+// Node, Deno, Bun and the workflow linters are pinned in .tool-versions, and
+// `mise install` installs them. mise is not required: any of them found on
+// the PATH is used.
+//
 // A check that needs something that is not installed here (a browser, Deno,
-// Bun, Hermes) is reported as skipped, and does not fail the run. CI does
+// Bun, Hermes, a linter) is reported as skipped, and does not fail the run. CI does
 // not use this script: each of its jobs runs one check, on a machine that
 // has what the check needs, so nothing is skipped there.
 import { spawnSync } from "node:child_process"
@@ -38,6 +42,17 @@ const hermesFound = installed(hermes, "-version") !== undefined
 
 const steps: readonly Step[] = [
     { name: "Lint and format", command: [bin("biome"), "check", "."] },
+    {
+        name: "Workflow lint (actionlint)",
+        command: ["actionlint"],
+        missing: installed("actionlint", "-version") === undefined ? "actionlint is not installed" : undefined,
+    },
+    {
+        // Offline: the checks that need the GitHub API run in CI.
+        name: "Workflow audit (zizmor)",
+        command: ["zizmor", "--offline", "--no-progress", ".github"],
+        missing: installed("zizmor") === undefined ? "zizmor is not installed" : undefined,
+    },
     { name: "Type check", command: [bin("tsc"), "-p", "tsconfig.json"] },
     { name: "Build", command: [node, "scripts/build.ts"] },
     { name: "Tests on Node, 100% coverage", command: [vitest, "run", "--coverage"] },

@@ -2,7 +2,7 @@
 
 > **This is the `next` branch, where version 3.0 is being built.** Nothing on this branch is released, and it cannot split or combine a secret yet. The current release is 2.x, on the [`main` branch](https://github.com/grempe/secrets.js/tree/main), and everything below this notice still describes 2.x. The design of 3.0 is in [docs/specification.md](docs/specification.md).
 >
-> To work on this branch: Node.js 22.18 or later, `npm ci`, then `npm run check`.
+> To work on this branch: `mise install`, then `npm ci`, then `npm run check`. [mise](https://mise.jdx.dev) installs the versions of Node.js, Deno, Bun and the workflow linters that [.tool-versions](.tool-versions) pins. It is optional: without it you need Node.js 22.18 or later, and `npm run check` skips whatever else it does not find.
 
 - [What is it?](#what-is-it)
 - [Examples](#examples)
