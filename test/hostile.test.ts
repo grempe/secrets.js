@@ -341,6 +341,51 @@ describe("an array of bytes", () => {
         expect(thrownBy(() => bytesToShare(fixed))).toMatchObject({ code: "ERR_SHARE_FORMAT" })
     })
 
+    // Reading an option can run code of the caller's. split() has its own
+    // copy of the secret by then, so what that code does to the array
+    // changes nothing: the shares are of the secret that was given.
+    it("is copied before an option is read: an option that takes the buffer away changes nothing", () => {
+        const mine = secret.slice()
+        const buffer = mine.buffer as ArrayBuffer & { transfer?(): ArrayBuffer }
+        if (typeof buffer.transfer !== "function") return
+        const options = {
+            shares: 3,
+            get threshold() {
+                buffer.transfer?.()
+                return 2
+            },
+        }
+        expect(withRandomBytes(random, () => split(mine, options))).toEqual(TWO_OF_THREE.labelled)
+        // The array was emptied, as the caller asked.
+        expect(bytesToHex(mine)).toBe("")
+    })
+
+    it("is copied before an option is read: an option that makes the buffer smaller changes nothing", () => {
+        type Resizable = ArrayBuffer & { resize(length: number): void }
+        const Buffer = ArrayBuffer as unknown as new (length: number, options: { maxByteLength: number }) => Resizable
+        const buffer = new Buffer(16, { maxByteLength: 64 })
+        if (typeof buffer.resize !== "function") return
+        const mine = new Uint8Array(buffer)
+        mine.set(secret)
+        for (const name of ["shares", "threshold", "padTo", "showThreshold", "labels"]) {
+            buffer.resize(16)
+            mine.set(secret)
+            const options = { shares: 3, threshold: 2, padTo: 16, showThreshold: false, labels: true }
+            const value = options[name as keyof typeof options]
+            Object.defineProperty(options, name, {
+                get() {
+                    buffer.resize(4)
+                    return value
+                },
+            })
+            expect(
+                withRandomBytes(random, () => split(mine, options)),
+                name,
+            ).toEqual(TWO_OF_THREE.labelled)
+            expect(bytesToHex(mine)).toBe("00010203")
+        }
+    })
+
     it("has no bytes once its buffer was transferred away", () => {
         const mine = secret.slice()
         const buffer = mine.buffer as ArrayBuffer & { transfer?(): ArrayBuffer }

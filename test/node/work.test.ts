@@ -393,8 +393,10 @@ describe("working memory", () => {
             ...sha(19 + 7 + 32),
             ...sha(19 + 7 + 32),
             ...sha(19 + 7 + 32),
-            // The set id and the key, the payload, the tag, the stream of
-            // coefficients, its two rows, and the payload as a row.
+            // The copy of the secret, the set id and the key, the payload,
+            // the tag, the stream of coefficients, its two rows, and the
+            // payload as a row.
+            "Uint8Array 11",
             "Uint8Array 11",
             "Uint8Array 32",
             "Uint8Array 32",
@@ -404,9 +406,11 @@ describe("working memory", () => {
             "Int32Array 8",
         ])
         expect(allZero()).toBe(true)
-        // The secret was in the payload, in the message of the tag and in
-        // the HMAC's copy of it. The caller's own array is not touched.
-        expect(holding(hex(secret))).toBeGreaterThanOrEqual(3)
+        // The secret was in the library's copy of it, in the payload, in
+        // the message of the tag and in the HMAC's copy of that. The
+        // caller's own array is not touched.
+        expect(noted.wiped.filter(({ held }) => hex(held as Uint8Array) === hex(secret)).length).toBe(1)
+        expect(holding(hex(secret))).toBeGreaterThanOrEqual(4)
         expect(holding(hex(random.subarray(4, 11)))).toBeGreaterThanOrEqual(2)
         expect(holding(hex(random.subarray(11)))).toBe(1)
         expect(hex(secret)).toBe("746f702073656372657421")
@@ -423,17 +427,42 @@ describe("working memory", () => {
             () => thrownBy(() => split(secret, { shares: 4, threshold: 3 })),
         )
         expect((thrown as Error).message).toBe("the source failed")
-        expect(describe_()).toEqual([...tag(32), "Uint8Array 11", "Uint8Array 32", "Uint8Array 32"])
+        expect(describe_()).toEqual([...tag(32), "Uint8Array 11", "Uint8Array 11", "Uint8Array 32", "Uint8Array 32"])
         expect(allZero()).toBe(true)
-        expect(holding(hex(secret))).toBeGreaterThanOrEqual(3)
+        expect(holding(hex(secret))).toBeGreaterThanOrEqual(4)
     })
 
-    it("is not needed when split refuses its arguments or its random source: nothing was copied", () => {
-        thrownBy(() => split(secret, { shares: 1, threshold: 3 }))
-        withRandomSource(
+    it("is wiped when split refuses its options or its random source: by then it has its copy of the secret", () => {
+        // The secret is copied before the options are read (section 6.1).
+        expect((thrownBy(() => split(secret, { shares: 1, threshold: 3 })) as SecretsError).code).toBe("ERR_ARGUMENT")
+        expect(describe_()).toEqual(["Uint8Array 11"])
+        expect(hex(noted.wiped[0]?.held as Uint8Array)).toBe(hex(secret))
+        expect(allZero()).toBe(true)
+
+        noted.wiped.length = 0
+        expect((thrownBy(() => split(secret, undefined as never)) as SecretsError).code).toBe("ERR_ARGUMENT")
+        expect(describe_()).toEqual(["Uint8Array 11"])
+        expect(allZero()).toBe(true)
+
+        // A source that fills nothing: the copy, and the 11 bytes it left.
+        noted.wiped.length = 0
+        const thrown = withRandomSource(
             () => {},
             () => thrownBy(() => split(secret, { shares: 4, threshold: 3 })),
         )
+        expect((thrown as SecretsError).code).toBe("ERR_NO_RANDOM")
+        expect(describe_()).toEqual(["Uint8Array 11", "Uint8Array 11"])
+        expect(hex(noted.wiped[0]?.held as Uint8Array)).toBe(hex(secret))
+        expect(allZero()).toBe(true)
+    })
+
+    it("is not needed when split refuses the secret itself: nothing was copied", () => {
+        const good = { shares: 4, threshold: 3 }
+        // One byte more than the longest secret there can be, whatever padTo is.
+        for (const refused of [new Uint8Array(0), new Uint8Array(65_521), "746f70" as unknown as Uint8Array]) {
+            expect((thrownBy(() => split(refused, good)) as SecretsError).code).toBe("ERR_ARGUMENT")
+            expect((thrownBy(() => split(refused, { ...good, padTo: 1 })) as SecretsError).code).toBe("ERR_ARGUMENT")
+        }
         expect(describe_()).toEqual([])
     })
 

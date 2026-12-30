@@ -51,6 +51,8 @@ function wipeAll(used: readonly Memory[]): void {
     for (let i = 0; i !== used.length; i++) wipe(used[i] as Memory)
 }
 
+const TOO_LONG = "the secret is too long: with its padding it must fit in 65,536 bytes"
+
 function refuse(message: string): never {
     throw new SecretsError("ERR_ARGUMENT", message)
 }
@@ -111,39 +113,49 @@ export function split(
     },
 ): string[] {
     if (!isBytes(secret)) refuse("the secret must be a Uint8Array")
+    // The secret is copied here, before any option is read. Reading an
+    // option can run code of the caller's, and that code could take the
+    // array's buffer away or make it smaller: the shares would then be of
+    // another secret than the one that was given, with no error (section
+    // 6.1). Its size is checked first, so that nothing longer than a secret
+    // can be is copied.
     const size = byteLength(secret)
-    const given = objectOf(options)
-    const count = option(given, "shares")
-    const threshold = option(given, "threshold")
-    const padOption = option(given, "padTo")
-    const showThreshold = flag(given, "showThreshold", false)
-    const labels = flag(given, "labels", true)
-    if (!isWhole(threshold, 2, 255)) refuse("threshold must be a whole number from 2 to 255")
-    if (!isWhole(count, threshold, 255)) refuse("shares must be a whole number from the threshold to 255")
-    const padTo = padOption === undefined ? 16 : padOption
-    if (!isWhole(padTo, 1, 1024)) refuse("padTo must be a whole number from 1 to 1024")
     if (size === 0) refuse("the secret must have at least one byte")
-    // The tag, the key, the threshold, the secret and the byte 0x80, filled
-    // up with zeros to a multiple of padTo (section 2.3).
-    const length = padTo * Math.ceil((SECRET_AT + size + 1) / padTo)
-    if (length > MAX_PAYLOAD) refuse("the secret is too long: with its padding it must fit in 65,536 bytes")
-
-    // The set id and the key. A source that fills nothing gives zeros, and
-    // every share would then be the payload itself (section 3, step 2).
-    const seed = randomBytes(SET_ID + KEY)
-    let bits = 0
-    for (let i = 0; i !== seed.length; i++) bits |= seed[i] as number
-    if (bits === 0) throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros")
-
-    const used: Memory[] = [seed]
+    if (size > MAX_PAYLOAD - SECRET_AT - 1) refuse(TOO_LONG)
+    const copy = new Uint8Array(size)
+    copyBytes(copy, 0, secret, size)
+    const used: Memory[] = [copy]
     try {
+        const given = objectOf(options)
+        const count = option(given, "shares")
+        const threshold = option(given, "threshold")
+        const padOption = option(given, "padTo")
+        const showThreshold = flag(given, "showThreshold", false)
+        const labels = flag(given, "labels", true)
+        if (!isWhole(threshold, 2, 255)) refuse("threshold must be a whole number from 2 to 255")
+        if (!isWhole(count, threshold, 255)) refuse("shares must be a whole number from the threshold to 255")
+        const padTo = padOption === undefined ? 16 : padOption
+        if (!isWhole(padTo, 1, 1024)) refuse("padTo must be a whole number from 1 to 1024")
+        // The tag, the key, the threshold, the secret and the byte 0x80,
+        // filled up with zeros to a multiple of padTo (section 2.3).
+        const length = padTo * Math.ceil((SECRET_AT + size + 1) / padTo)
+        if (length > MAX_PAYLOAD) refuse(TOO_LONG)
+
+        // The set id and the key. A source that fills nothing gives zeros,
+        // and every share would then be the payload itself (section 3, step
+        // 2).
+        const seed = keep(used, randomBytes(SET_ID + KEY))
+        let bits = 0
+        for (let i = 0; i !== seed.length; i++) bits |= seed[i] as number
+        if (bits === 0) throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros")
+
         const shown = showThreshold ? threshold : 0
         const header = new Uint8Array(HEADER)
         copyBytes(header, SET_ID_AT, seed, SET_ID)
         const payload = keep(used, new Uint8Array(length))
         copyBytes(payload, TAG, seed.subarray(SET_ID), KEY)
         payload[THRESHOLD_AT] = threshold
-        copyBytes(payload, SECRET_AT, secret, size)
+        copyBytes(payload, SECRET_AT, copy, size)
         payload[SECRET_AT + size] = 0x80
         copyBytes(payload, 0, keep(used, tagOf(shown, header, payload)), TAG)
 
