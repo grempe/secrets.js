@@ -1,8 +1,13 @@
 name: CI
 
+# The matrix of specification section 9. Every job installs with
+# `npm ci --ignore-scripts`: no package's install script runs.
+#
+# Nothing here publishes, and no job has more than read access.
+
 on:
   push:
-    branches: [main, 1.x]
+    branches: [main, next]
   pull_request:
 
 permissions:
@@ -13,6 +18,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint, format and type check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Biome
+        run: npm run lint
+      - name: TypeScript
+        run: npm run typecheck
+
   test:
     name: Tests (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
@@ -28,63 +49,144 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --ignore-scripts
-      - name: Test secrets.js
+      - name: Tests, with 100% coverage of src/ required
         run: npm test
-      - name: Test secrets.min.js
-        run: npm run test:min
-
-  build:
-    name: Build and package
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: npm ci --ignore-scripts
-      - name: secrets.min.js matches secrets.js, and both are ES5
-        run: npm run build:check
-      - name: Package contains only the expected files
-        run: npm run package:check
+      - name: Conformance script
+        run: npm run conformance
 
   browser:
-    name: Tests (headless Chrome)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: npm ci --ignore-scripts
-      - name: Test secrets.js
-        run: npm run test:browser
-      - name: Test secrets.min.js
-        run: npm run test:browser:min
-
-  # The test tooling needs a current Node.js, but the library itself is ES5
-  # and is used on much older versions. This job runs it there with no
-  # dependencies installed.
-  legacy:
-    name: Smoke test (Node ${{ matrix.node }})
+    name: Tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node: [14, 18, 20]
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
-      - name: secrets.js
-        run: node scripts/smoke.js
-      - name: secrets.min.js
-        run: node scripts/smoke.js
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Tests
+        run: npm run test:browser -- --project=${{ matrix.browser }}
+
+  workers:
+    name: Tests (Cloudflare Workers runtime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Tests
+        run: npm run test:workers
+
+  deno:
+    name: Conformance (Deno)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+      - name: Conformance script
+        run: deno run test/conformance/plain.ts
+
+  bun:
+    name: Conformance (Bun)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: latest
+      - name: Conformance script
+        run: bun run test/conformance/plain.ts
+
+  # There is no current prebuilt `hermes` program: the last release with one
+  # is v0.13.0 of August 2024, which cannot run classes. So this job builds
+  # the Hermes that React Native ships, from its release tag, and caches the
+  # result. A first build takes several minutes.
+  hermes:
+    name: Conformance (Hermes)
+    runs-on: ubuntu-latest
+    env:
+      # The Hermes of React Native 0.89: the npm package hermes-compiler
+      # 260318099.0.9, tag hermes-v260318099.0.9 of github.com/meta/hermes.
+      HERMES_COMMIT: 68272abc6b3079246c1972be443f595be07dde08
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Restore the Hermes build
+        id: hermes
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/hermes-build/bin/hermes
+          key: hermes-${{ runner.os }}-${{ runner.arch }}-${{ env.HERMES_COMMIT }}
+      - name: Build Hermes
+        if: steps.hermes.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang cmake ninja-build python3
+          git init --quiet hermes-src
+          git -C hermes-src fetch --quiet --depth 1 https://github.com/meta/hermes.git "$HERMES_COMMIT"
+          git -C hermes-src checkout --quiet FETCH_HEAD
+          test "$(git -C hermes-src rev-parse HEAD)" = "$HERMES_COMMIT"
+          cmake -S hermes-src -B hermes-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          cmake --build hermes-build --target hermes
+      - name: Conformance script
+        run: npm run conformance:hermes -- --require
         env:
-          SECRETS_JS: secrets.min.js
+          HERMES: ${{ runner.temp }}/hermes-build/bin/hermes
+
+  bundlers:
+    name: Bundler (${{ matrix.bundler }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bundler: [webpack, vite, esbuild, rollup]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Build an application that uses the packed library, and run it
+        run: npm run check:bundlers -- ${{ matrix.bundler }}
+
+  package:
+    name: Package checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: Package contents, publint, Are The Types Wrong, and an application that uses it
+        run: npm run check:package

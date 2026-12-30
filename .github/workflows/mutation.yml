@@ -1,0 +1,44 @@
+name: Mutation tests
+
+# Stryker changes the source, one small change at a time, and checks that a
+# test fails each time. Specification section 9: weekly, and before each
+# release. The run fails if any change survives.
+
+on:
+  schedule:
+    # Mondays at 06:17 UTC. A schedule runs only from the default branch, so
+    # this one starts when `next` is merged into it.
+    - cron: "17 6 * * 1"
+  # Until then, every push to `next` runs them. Remove this at the release.
+  push:
+    branches: [next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stryker:
+    name: Stryker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Mutation tests
+        run: npm run test:mutation
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: reports/mutation
+          if-no-files-found: ignore

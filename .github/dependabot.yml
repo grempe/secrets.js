@@ -1,18 +1,32 @@
 version: 2
+
+# Dependabot reads this file from the default branch only.
+
 updates:
-  # Development tooling only. The library has no runtime dependencies.
+  # Development tools only. The library has no runtime dependencies.
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+    # Leave a new release alone for a week, in case it is withdrawn.
+    cooldown:
+      default-days: 7
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # The published 1.x and 2.x releases that the differential tests
+      # compare against. They are installed at exact versions on purpose.
+      - dependency-name: secrets.js-grempe
+      - dependency-name: secrets.js-grempe-1.2.0
+      - dependency-name: secrets.js-grempe-2.1.0
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
