@@ -1,0 +1,3 @@
+# The conformance vectors are data. Git must not change their line endings,
+# and a diff of them is of no use to a reviewer.
+test/fixtures/*.json -text -diff linguist-generated
