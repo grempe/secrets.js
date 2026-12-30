@@ -1,5 +1,6 @@
-// The suite on Node, with coverage. This is the default configuration, and
-// the one the mutation tests use.
+// The suite on Node, with coverage. This is the default configuration. The
+// mutation tests run it without the differential tests
+// (vitest.mutation.config.ts).
 //
 // The same portable tests run in browsers (vitest.browser.config.ts) and in
 // the Cloudflare Workers runtime (vitest.workers.config.ts).

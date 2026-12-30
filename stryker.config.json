@@ -3,7 +3,7 @@
     "testRunner": "vitest",
     "plugins": ["@stryker-mutator/vitest-runner"],
     "vitest": {
-        "configFile": "vitest.config.ts"
+        "configFile": "vitest.mutation.config.ts"
     },
     "mutate": ["src/**/*.ts"],
     "ignorePatterns": ["/tmp", "/dist", "/coverage", "/test/.work", "/test/bundlers/out"],
