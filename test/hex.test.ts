@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { hexCode, hexValue } from "../src/hex.ts"
+import { fromHex, hexCode, hexValue } from "../src/hex.ts"
+import { countedText, each } from "./counted.ts"
 
 // The hex digits of specification section 2.2: 22 ASCII characters and no
 // other.
@@ -61,5 +62,46 @@ describe("hex digits", () => {
         const codes = Array.from({ length: 16 }, (_, value) => hexCode(value))
         expect(String.fromCharCode(...codes)).toBe("0123456789abcdef")
         for (let value = 0; value < 16; value++) expect(hexValue(hexCode(value))).toBe(value)
+    })
+})
+
+describe("fromHex", () => {
+    it("reads two digits a byte, from the place asked for, to the place asked for", () => {
+        const out = new Uint8Array(5).fill(0xee)
+        expect(fromHex(out, 1, "xx00ff1Abcyy", 2, 3)).toBeGreaterThanOrEqual(0)
+        expect(Array.from(out)).toEqual([0xee, 0x00, 0xff, 0x1a, 0xee])
+        expect(fromHex(out, 0, "", 0, 0)).toBe(0)
+    })
+
+    it("is negative for a character that is not a hex digit, wherever it is", () => {
+        const good = "00ff1abc"
+        for (let at = 0; at < good.length; at++) {
+            for (const bad of ["g", " ", "-", "\u0660"]) {
+                const text = good.slice(0, at) + bad + good.slice(at + 1)
+                expect(fromHex(new Uint8Array(4), 0, text, 0, 4), text).toBeLessThan(0)
+            }
+        }
+        expect(fromHex(new Uint8Array(4), 0, good, 0, 4)).toBeGreaterThanOrEqual(0)
+    })
+
+    // A conversion that returned at the first bad digit would give the same
+    // answers, and would say by its time where that digit is. So the reads
+    // are counted (specification section 2.5).
+    it("reads every character once, wherever the first one is that is not a hex digit", () => {
+        const texts: readonly (readonly [name: string, text: string, good: boolean])[] = [
+            ["hex digits only", "zz00ff1abc9dzz", true],
+            ["a first digit that is bad", "zzg0ff1abc9dzz", false],
+            ["a second digit that is bad", "zz0gff1abc9dzz", false],
+            ["a digit in the middle that is bad", "zz00ff1-bc9dzz", false],
+            ["a last digit that is bad", "zz00ff1abc9gzz", false],
+            ["no hex digit at all", "zzqrstuvwxyzzz", false],
+        ]
+        for (const [name, plain, good] of texts) {
+            const { text, reads } = countedText(plain)
+            const out = new Uint8Array(5)
+            expect(fromHex(out, 0, text, 2, 5) >= 0, name).toBe(good)
+            // The 10 characters asked for, and not the two on either side.
+            expect(reads, name).toEqual([0, 0, ...each(10), 0, 0])
+        }
     })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
-import { diffMul, mulAdd, rowBytes, toRow } from "../src/rows.ts"
+import { anyBit, diffMul, mulAdd, rowBytes, toRow, zeroRow } from "../src/rows.ts"
 import { everyRowLength, everyWordProduct, plainMul, ROW_LENGTHS } from "./conformance/arithmetic.ts"
+import { counted, each } from "./counted.ts"
 
 // The four-bytes-at-a-time arithmetic of specification section 7.1. The
 // checks themselves are in test/conformance/arithmetic.ts, which the plain
@@ -39,6 +40,44 @@ describe("a row", () => {
     it("gives the right bytes when it is part of a longer row", () => {
         const whole = toRow(Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12))
         expect([...rowBytes(whole.subarray(1), 7)]).toEqual([5, 6, 7, 8, 9, 10, 11])
+    })
+})
+
+describe("anyBit", () => {
+    const row = (bytes: number[]): Int32Array => toRow(Uint8Array.from(bytes))
+
+    it("is zero for a row of zeros, and for no other row", () => {
+        expect(anyBit(zeroRow(0))).toBe(0)
+        expect(anyBit(zeroRow(1))).toBe(0)
+        expect(anyBit(zeroRow(40))).toBe(0)
+        for (let at = 0; at < 40; at++) {
+            for (const bit of [1, 0x10, 0x80]) {
+                const bytes = new Array<number>(40).fill(0)
+                bytes[at] = bit
+                expect(anyBit(row(bytes)), `byte ${at}`).not.toBe(0)
+            }
+        }
+        // Two words that would cancel if they were XORed or added up.
+        expect(anyBit(Int32Array.of(5, 5))).not.toBe(0)
+        expect(anyBit(Int32Array.of(-1, 1))).not.toBe(0)
+    })
+
+    // A scan that stopped at the first word that is not zero would give the
+    // same answers, so the reads are counted (specification section 4.3,
+    // step 7).
+    it("reads every word once, wherever the first one is that is not zero", () => {
+        const rows: readonly (readonly [name: string, row: Int32Array, zero: boolean])[] = [
+            ["zeros", zeroRow(40), true],
+            ["a first word that is not zero", Int32Array.of(7, 0, 0, 0, 0, 0, 0, 0, 0, 0), false],
+            ["a word in the middle that is not zero", Int32Array.of(0, 0, 0, 0, -1, 0, 0, 0, 0, 0), false],
+            ["a last word that is not zero", Int32Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 1), false],
+            ["no word that is zero", new Int32Array(10).fill(0x01020304), false],
+        ]
+        for (const [name, words, zero] of rows) {
+            const { proxy, reads } = counted(words)
+            expect(anyBit(proxy) === 0, name).toBe(zero)
+            expect(reads, name).toEqual(each(10))
+        }
     })
 })
 

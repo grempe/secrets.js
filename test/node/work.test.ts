@@ -17,10 +17,14 @@ import { bytesFromHex, hex } from "../samples.ts"
 // test then compares what was noted.
 //
 // What this shows is that the same operations are done, on the same amounts
-// of data, in the same order. It does not show how long they take, and it
-// does not look inside an operation: that a row operation or a hash does
-// the same work for every value is shown by their own tests and by the way
-// they are written (no branch on a value, no value used as an index).
+// of data, in the same order. It does not show how long they take. The
+// notes are of what an operation was asked to do, not of what it did: that
+// a comparison reads all of its input, and does not stop at the first byte
+// that settles the answer, is shown by counting its reads, in
+// bytes.test.ts, rows.test.ts and hex.test.ts, and here for what the
+// decision reads of the payload. That a row operation or a hash does the
+// same work for every value is shown by their own tests and by the way they
+// are written (no branch on a value, no value used as an index).
 
 type Memory = Uint8Array | Int32Array
 
@@ -37,12 +41,26 @@ const noted = vi.hoisted(() => ({
     put<T>(list: T[], value: T): void {
         Object.defineProperty(list, list.length, { value, writable: true, enumerable: true, configurable: true })
     },
+    /**
+     * While this is a list, the bytes of every row that the library asks
+     * for are given to it behind a proxy that counts the reads of each
+     * byte, and the counts are put in the list.
+     */
+    reads: undefined as number[][] | undefined,
 }))
 
 vi.mock("../../src/rows.ts", async (original) => {
     const rows = await original<typeof import("../../src/rows.ts")>()
+    const { counted } = await import("../counted.ts")
     return {
         ...rows,
+        rowBytes: (...args: Parameters<typeof rows.rowBytes>) => {
+            const bytes = rows.rowBytes(...args)
+            if (noted.reads === undefined) return bytes
+            const { proxy, reads } = counted(bytes)
+            noted.put(noted.reads, reads)
+            return proxy
+        },
         mulAdd: (...args: Parameters<typeof rows.mulAdd>) => {
             noted.put(noted.work, `mulAdd ${args[0].length} words`)
             rows.mulAdd(...args)
@@ -309,6 +327,48 @@ describe("combining", () => {
             const refused = workOf(() => combine(wrong))
             expect(refused.code, name).toBe("ERR_COMBINE_FAILED")
             expect(refused.work, name).toEqual(accepted.work)
+        }
+    })
+
+    // The tests above note what each operation was asked to do. This one
+    // counts what the decision itself read of the payload: a scan for the
+    // end of the secret that left out bytes, a last zero byte for example,
+    // would give the same results and the same notes.
+    it("reads every byte of the payload from the secret's first on, once, whatever the payload holds", () => {
+        /** How often each byte of the payload was read by its index. */
+        const readsOf = (fn: () => unknown): { reads: number[]; code: string | undefined } => {
+            noted.reads = []
+            try {
+                const { code } = workOf(fn)
+                expect(noted.reads.length).toBe(1)
+                return { reads: noted.reads[0] as number[], code }
+            } finally {
+                noted.reads = undefined
+            }
+        }
+        // The 7 bytes of the tag are compared, the key is not read by its
+        // index, the threshold is read once, and then every byte to the end.
+        const expected = [...new Array<number>(7).fill(1), ...new Array<number>(7).fill(0), 1]
+        while (expected.length !== LENGTH) expected.push(1)
+
+        for (let size = 1; size <= LENGTH - 16; size++) {
+            for (const fill of [0x00, 0x5a, 0x80, 0xff]) {
+                const shares = sharesOf(payloadOf(new Uint8Array(size).fill(fill), 3, LENGTH), IDS, 2)
+                const { reads, code } = readsOf(() => combine(shares))
+                expect(code, `${size} bytes of ${fill}`).toBeUndefined()
+                expect(reads, `${size} bytes of ${fill}`).toEqual(expected)
+            }
+        }
+        for (const [name, shares] of REFUSED) {
+            const wrong = shares()
+            const { reads, code } = readsOf(() => combine(wrong))
+            expect(code, name).toBe("ERR_COMBINE_FAILED")
+            expect(reads, name).toEqual(expected)
+        }
+        // A payload whose last byte is not zero, and one that ends in 0x80.
+        for (const last of [0x01, 0x80, 0xff]) {
+            const shares = sharesOf(changed(good, set(LENGTH - 1, last)), IDS, 2)
+            expect(readsOf(() => combine(shares)).reads, `a last byte of ${last}`).toEqual(expected)
         }
     })
 

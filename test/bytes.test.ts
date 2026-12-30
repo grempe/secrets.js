@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { byteLength, copyBytes, differ, isBytes, wipe } from "../src/bytes.ts"
+import { counted, each } from "./counted.ts"
 
 describe("isBytes", () => {
     it("is true for a Uint8Array, a view of one and an instance of a subclass", () => {
@@ -77,6 +78,33 @@ describe("differ", () => {
     it("is not zero for two differences that would cancel if they were added up", () => {
         expect(differ(Uint8Array.of(1, 0), Uint8Array.of(0, 1), 2)).not.toBe(0)
         expect(differ(Uint8Array.of(3, 3), Uint8Array.of(0, 0), 2)).not.toBe(0)
+    })
+
+    // A comparison that stopped at the first difference would give the same
+    // answers, so the reads are counted (specification section 4.3).
+    it("reads every byte of both arrays once, wherever they differ and whether they do", () => {
+        const a = Uint8Array.of(1, 2, 3, 4, 5, 6, 7, 8, 9)
+        const others: readonly (readonly [name: string, b: Uint8Array, same: boolean])[] = [
+            ["the same bytes", a.slice(), true],
+            ["a first byte that differs", Uint8Array.of(0, 2, 3, 4, 5, 6, 7, 8, 9), false],
+            ["a byte in the middle that differs", Uint8Array.of(1, 2, 3, 0, 5, 6, 7, 8, 9), false],
+            ["a last compared byte that differs", Uint8Array.of(1, 2, 3, 4, 5, 6, 0, 8, 9), false],
+            ["every byte different", Uint8Array.of(9, 9, 9, 9, 9, 9, 9, 9, 0), false],
+            ["zeros", new Uint8Array(9), false],
+        ]
+        for (const [name, b, same] of others) {
+            for (const [first, second] of [
+                [a, b],
+                [b, a],
+            ] as const) {
+                const left = counted(first)
+                const right = counted(second)
+                expect(differ(left.proxy, right.proxy, 7) === 0, name).toBe(same)
+                // All 7 that were asked for, and not the two after them.
+                expect(left.reads, name).toEqual([...each(7), 0, 0])
+                expect(right.reads, name).toEqual([...each(7), 0, 0])
+            }
+        }
     })
 })
 
