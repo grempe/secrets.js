@@ -354,7 +354,7 @@ describe("share()", () => {
         expect(shares.map((text) => text.length)).toEqual([14, 14, 14])
     })
 
-    it("keeps nothing between calls", () => {
+    it("keeps no setting between calls", () => {
         expect(share("ab", 2, 2, { bits: 12, padLength: 4 }).map((text) => text.slice(0, 4))).toEqual(["C001", "C002"])
         expect(share("ab", 2, 2).map((text) => text.slice(0, 3))).toEqual(["801", "802"])
     })
