@@ -9,8 +9,10 @@
  *
  * - `bits` and `padLength` are options of `share()`. There is no `init()`,
  *   and nothing is kept between calls.
- * - Every error the library throws is a `SecretsError`. The engine's own
- *   error for a result too long to hold passes through.
+ * - Every error the library throws is a `SecretsError`. An error that is
+ *   not the library's passes through: one that an object of the caller's
+ *   throws when it is read, one that `crypto.getRandomValues()` itself
+ *   throws, and the engine's own for a result too long to hold.
  * - Random bytes come only from `crypto.getRandomValues()`. There is no
  *   `setRNG()`, `random()` or `getConfig()`. The test of the random source
  *   that 2.x makes in `init()` is made by each call of `share()`.

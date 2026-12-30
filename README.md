@@ -460,7 +460,7 @@ console.log(hex2str(combine(shares.slice(2))))
 
 | Function | What it does |
 |---|---|
-| `share(secretHex, numShares, threshold, options)` | Splits a secret, given as hex text, into shares of the old format. `numShares` is from 2 to 255 at 8 bits, and up to 1,048,575 at 20 bits. `threshold` is from 2 to `numShares`. The options: `bits`, the size of the field, from 3 to 20 and by default 8, and `padLength`, in bits, from 1 to 1024 and by default 128. As in 2.x, 0 for either means the default |
+| `share(secretHex, numShares, threshold, options)` | Splits a secret, given as hex text, into shares of the old format. `numShares` is from 2 to 255 at 8 bits, and up to 1,048,575 at 20 bits. `threshold` is from 2 to `numShares`. The options: `bits`, the size of the field, from 3 to 20 and by default 8, and `padLength`, in bits, from 1 to 1024 and by default 128. As in 2.x, `0`, `null`, `false`, `""` or `NaN` for either means the default, as `undefined` does |
 | `combine(shares)` | Returns the secret as hex text. An empty list gives an empty string, as in 2.x |
 | `newShare(id, shares)` | Makes the share with the given id from shares of a set. The id is a number, or a string that holds one in hex |
 | `extractShareComponents(share)` | Returns the `bits`, the `id` and the `data` of one share |
@@ -469,7 +469,7 @@ console.log(hex2str(combine(shares.slice(2))))
 What differs from 2.x:
 
 - `bits` and `padLength` are options of `share`, with the defaults shown. There is no `init()`, `getConfig()`, `setRNG()` or `random()`.
-- Every error the library throws is a `SecretsError` with a `code`, and the messages are not those of 2.x. The engine's own error for a result too long to hold passes through.
+- Every error the library throws is a `SecretsError` with a `code`, and the messages are not those of 2.x. An error that is not the library's passes through as it is: one that an object of yours throws when the library reads it, one that `crypto.getRandomValues()` itself throws in `share`, and the engine's own for a result too long to hold.
 - The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values.
 - A list of more than 1,048,575 entries is refused with `ERR_ARGUMENT`. That is the most shares the largest field has, so a longer list could only hold shares it holds already.
 - `combine` takes the list of shares and nothing else. In 2.x it had a second parameter, which its documentation did not mention and its `newShare` used.

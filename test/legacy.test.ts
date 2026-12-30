@@ -298,6 +298,7 @@ describe("share()", () => {
         expect(made({ bits: Number.NaN, padLength: Number.NaN })).toEqual(expected)
         expect(made({ bits: null, padLength: null })).toEqual(expected)
         expect(made({ bits: false, padLength: "" })).toEqual(expected)
+        expect(made({ bits: "", padLength: false })).toEqual(expected)
         expect(made({ other: 3, BITS: 10 })).toEqual(expected)
         expect(made([])).toEqual(expected)
     })
@@ -593,6 +594,40 @@ describe("share()", () => {
                 expect(drawing(zeros(15))).toHaveLength(2)
             })
         })
+    })
+
+    // The README and the guide name the errors that are not the library's
+    // and pass through as they are. These are two of the three kinds. The
+    // third is the engine's own for a result too long to hold. No test here
+    // makes one: the smallest call that does, str2hex() of 44,800,000
+    // characters at 6 bytes each, takes 3 GB and gives the RangeError
+    // "Invalid string length" under Node.js.
+    it("lets the random source's own error through, and the error of the caller's own getter", () => {
+        const sources = new TypeError("the random source's own")
+        const thrown = thrownBy(() =>
+            withRandomSource(
+                () => {
+                    throw sources
+                },
+                () => share("ab", 3, 2),
+            ),
+        )
+        expect(thrown).toBe(sources)
+
+        const callers = new RangeError("the caller's own")
+        const options = {
+            get bits(): number {
+                throw callers
+            },
+        }
+        expect(thrownBy(() => share("ab", 3, 2, options))).toBe(callers)
+        const list = new Proxy(share("ab", 3, 2), {
+            get() {
+                throw callers
+            },
+        })
+        expect(thrownBy(() => combine(list))).toBe(callers)
+        expect(thrownBy(() => newShare(4, list))).toBe(callers)
     })
 
     it("throws ERR_NO_RANDOM on a platform with no random source, after it has checked its arguments", () => {
