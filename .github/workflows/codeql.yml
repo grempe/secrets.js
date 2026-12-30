@@ -20,9 +20,8 @@ jobs:
     name: Analyze
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      # To upload the results to the repository's code scanning alerts.
-      security-events: write
+      contents: read # to read the code that is analyzed
+      security-events: write # to upload the results to code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
