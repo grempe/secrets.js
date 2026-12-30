@@ -14,18 +14,27 @@
  * The value of a hex digit, from its character code: 0 to 15 for `0` to `9`,
  * `a` to `f` and `A` to `F`, and −1 for every other code. Only these 22
  * ASCII characters are hex digits.
+ *
+ * A number that is not a character code gives −1 too: `NaN`, which is what
+ * `charCodeAt()` gives past the end of a string, a fraction, or a number
+ * outside 0 to 65,535.
  */
 export function hexValue(code: number): number {
+    // The code as a 32-bit integer, and all ones where that is another
+    // number than the one given: for NaN, a fraction, or a number that does
+    // not fit. A comparison turned into a mask, like the two below.
+    const whole = code | 0
+    const isOther = 0 - Number(whole !== code)
     // 0 to 9 for "0" to "9".
-    const digit = code - 48
+    const digit = whole - 48
     // 0 to 5 for "a" to "f", and for "A" to "F", which differ from them only
     // in the bit that 32 sets.
-    const letter = (code | 32) - 97
+    const letter = (whole | 32) - 97
     // All ones where the number is in its range: neither it nor its distance
     // from the top of the range is negative.
     const isDigit = ~((digit | (9 - digit)) >> 31)
     const isLetter = ~((letter | (5 - letter)) >> 31)
-    return (digit & isDigit) | ((letter + 10) & isLetter) | ~(isDigit | isLetter)
+    return (digit & isDigit) | ((letter + 10) & isLetter) | ~(isDigit | isLetter) | isOther
 }
 
 /**
