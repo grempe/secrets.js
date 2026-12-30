@@ -32,7 +32,9 @@ describe("SHA-256", () => {
         expect(hex(sha256(ascii(message)))).toBe(digest)
     })
 
-    it("gives the published digest of one million times the letter a", () => {
+    // A fraction of a second, and many times that when the mutation tests
+    // run it on instrumented code.
+    it("gives the published digest of one million times the letter a", { timeout: 120_000 }, () => {
         expect(hex(sha256(filled(1_000_000, 0x61)))).toBe(
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
         )
