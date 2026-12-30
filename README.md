@@ -2,7 +2,7 @@
 
 [Shamir's secret sharing](https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing) for JavaScript. A secret is split into shares, and a number of them that you choose, the threshold, is needed to get the secret back.
 
-> **This is the `next` branch, where version 3.0 is being built.** Nothing on this branch is released. It can read and write the shares of 1.x and 2.x, and it cannot make or combine shares in the new format yet. To use the library today, install the current release.
+> **This is the `next` branch, where version 3.0 is being built.** Nothing on this branch is released, and what is here may still change. It makes and combines shares in the new format, and reads and writes the shares of 1.x and 2.x. To use the library today, install the current release.
 
 ## Current release
 
@@ -33,10 +33,84 @@ After 3.0.0 is released, 2.x gets security fixes for 12 months and 1.x gets none
 ### What is on this branch now
 
 - The specification, and the 372 test vectors that any implementation of the format must pass, in [test/fixtures](test/fixtures).
-- The project's tools: the build, the tests and the checks below.
-- The error class the library throws, `SecretsError`.
-- The `secrets.js-grempe/legacy` entry point, shown below.
-- The arithmetic that the new format will use. Nothing exports it yet: `split`, `combine` and the rest of the main entry point are not written.
+- The main entry point, `secrets.js-grempe`, shown below. It passes all 372 vectors on every platform the checks run on.
+- The `secrets.js-grempe/legacy` entry point, shown after it.
+- The project's tools: the build, the tests and the checks at the end of this page.
+
+Not written yet: the guide for moving from 2.x, and the full documentation of 3.0. Nothing is published to npm from this branch.
+
+### The main entry point
+
+`secrets.js-grempe` has nine functions, and the class `SecretsError` that every error it throws is an instance of.
+
+```ts
+import { bytesToHex, combine, hexToBytes, newShare, SecretsError, split } from "secrets.js-grempe"
+
+const secret = hexToBytes("000102030405060708090a0b0c0d0e0f")
+
+// Five shares. Any three of them give the secret back.
+const shares = split(secret, { shares: 5, threshold: 3 })
+console.log(shares.length)
+// => 5
+console.log(bytesToHex(combine(shares.slice(2))))
+// => 000102030405060708090a0b0c0d0e0f
+
+// A sixth share, made from three of the five. It takes the place of any other.
+const sixth = newShare(6, shares.slice(0, 3))
+console.log(bytesToHex(combine([sixth, ...shares.slice(3)])))
+// => 000102030405060708090a0b0c0d0e0f
+
+// Two shares are too few. These shares do not say how many are needed,
+// so the error does not say it either.
+try {
+    combine(shares.slice(0, 2))
+} catch (error) {
+    if (error instanceof SecretsError) console.log(error.code)
+}
+// => ERR_COMBINE_FAILED
+```
+
+A share is text. This is share 1 of the worked example in section 5 of the specification, in the two forms a share can be written in:
+
+```ts
+import { combine, inspect, normalizeShare, SecretsError } from "secrets.js-grempe"
+
+const labelled = "v3_set57108747_share1_c720a7b714f2de8643ed072248d43a0c11968aa424e1c5471cade8ecdae1ea27908665f9_end"
+const bare = normalizeShare(labelled, { labels: false })
+console.log(bare)
+// => 03000157108747c720a7b714f2de8643ed072248d43a0c11968aa424e1c5471cade8ecdae1ea27908665f9
+console.log(JSON.stringify(inspect(bare)))
+// => {"format":"v3","id":1,"setId":"57108747","dataBytes":32}
+
+// Upper case, spaces and line breaks do not matter.
+console.log(normalizeShare(`  ${labelled.toUpperCase()}\n`) === labelled)
+// => true
+
+// One wrong digit does. The error says which share of the list it is in.
+const second = "0300025710874701a8936dbba9e58ac47fceb7cdd7721821370c5947d59e962359d0d1becdd8d36cfa2efa"
+try {
+    combine([second, bare.replace("c720", "c721")])
+} catch (error) {
+    if (error instanceof SecretsError) console.log(error.code, error.index)
+}
+// => ERR_SHARE_CHECKSUM 1
+```
+
+| Function | What it does |
+|---|---|
+| `split` | Splits a secret, a `Uint8Array` of 1 to 65,520 bytes, into shares. Its options: `shares`, how many to make, and `threshold`, how many are needed, each from 2 to 255. `padTo`, by default 16, hides the length of the secret up to the next multiple of it. `showThreshold` writes the threshold on each share when it is `true`. `labels` writes bare hex when it is `false` |
+| `combine` | Returns the secret as a `Uint8Array`, from a list of 1 to 255 shares in either form and in any order |
+| `newShare` | Makes the share with a given id, 1 to 255, from enough shares of a set. It takes the `labels` option |
+| `inspect` | Returns what one share says of itself: its id, its set id, the length of its data, and its threshold if it shows one |
+| `normalizeShare` | Returns one share in lower case with nothing extra, in the form the `labels` option asks for |
+| `shareToBytes`, `bytesToShare` | Convert one share between text and bytes. The bytes of a share can be split again |
+| `hexToBytes`, `bytesToHex` | Convert between hex text and bytes |
+
+- `split` gets its random bytes from the platform's `crypto.getRandomValues()`. It throws `ERR_NO_RANDOM` if there is none, or if the first 11 bytes it draws are all zero.
+- A share that shows its threshold gives a more exact error when there are too few: `ERR_TOO_FEW_SHARES`, with the number `needed` and the number `given`. By default the threshold is hidden.
+- Every share is checked before any is used. Shares of different splits give `ERR_SHARE_MISMATCH`, and a share of 1.x or 2.x gives `ERR_LEGACY_SHARE`.
+- `combine` and `newShare` do the same work whatever the shares contain, and whether they are accepted or not. The functions wipe their copies of the secret before they return. JavaScript gives no guarantee about timing or about erased memory: section 7 of the specification says what follows from that.
+- No function is asynchronous. Splitting or combining hundreds of very large shares takes seconds, and blocks until it is done.
 
 ### The legacy entry point
 
@@ -98,6 +172,8 @@ npm run check
 | `npm run build` | Build the package into `dist/` |
 | `npm run check:package` | Check the contents and types of the package that would be published. Run `npm run build` first |
 | `npm run check:bundlers` | Build and run a small application with webpack, Vite, esbuild and Rollup. Run `npm run build` first |
+| `npm run benchmark` | Time `split` and `combine` at the sizes of the table in section 7.1 of the specification |
+| `npm run timing` | Check that `combine` takes the same time whatever the threshold of the shares is, and whatever is wrong with them. It needs a machine that is doing nothing else, and is not part of `npm run check` |
 | `npm run build:hermes` | Build Hermes, the engine React Native uses, from source. `npm run check` then also runs on it. Needs git, CMake and a C++ compiler |
 
 [package.json](package.json) lists the rest. GitHub Actions runs the checks on Node.js 22, 24 and 26, the three browsers, the Workers runtime, Deno and Bun. The check on Hermes runs only on your machine.

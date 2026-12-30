@@ -8,16 +8,16 @@ The entries of released versions are kept as they were written. Where one speaks
 
 ## 3.0.0, in development
 
-Not released. It is being built on the `next` branch. That branch can read and write the shares of 1.x and 2.x, and cannot make or combine shares in the new format yet.
+Not released. It is being built on the `next` branch. That branch makes and combines shares in the new format, and reads and writes the shares of 1.x and 2.x.
 
 ### Done on the branch so far
 
 - Added the specification of version 3.0, [docs/specification.md](docs/specification.md): the new share format, the API, what is and is not protected, and the tools the project uses.
 - Added the 372 test vectors that an implementation of the new format must pass, in `test/fixtures`.
-- [Breaking] Removed the 2.x library: `secrets.js`, `secrets.min.js`, the type declarations `secrets.js.d.ts`, the Jasmine specs, the examples and the benchmark. Their replacement is not written yet.
-- The package is now an ES module written in TypeScript, with two entry points: `secrets.js-grempe` and `secrets.js-grempe/legacy`. So far the first exports only the `SecretsError` class.
+- [Breaking] Removed the 2.x library: `secrets.js`, `secrets.min.js`, the type declarations `secrets.js.d.ts`, the Jasmine specs, the examples and the benchmark.
+- [Breaking] The package is now an ES module written in TypeScript, for Node.js 22.12 or later, with two entry points: `secrets.js-grempe` and `secrets.js-grempe/legacy`.
 - A new test suite, on Vitest, with 100% coverage of `src/` required. It runs on Node.js 22, 24 and 26, in Chromium, Firefox and WebKit, and in the Cloudflare Workers runtime.
-- A smaller script runs on Deno and Bun in CI, and on Hermes on a developer's machine after `npm run build:hermes`. It checks the arithmetic and the legacy entry point, and will run the test vectors.
+- A smaller script runs on Deno and Bun in CI, and on Hermes on a developer's machine after `npm run build:hermes`. It runs the test vectors, and checks the arithmetic and the legacy entry point.
 - Mutation tests, checks of the package that would be published, and builds with four bundlers.
 - The versions of the command-line tools are pinned in `.tool-versions`, for [mise](https://mise.jdx.dev).
 - The README is rewritten for this branch. A test type checks and runs its TypeScript and JavaScript samples, and checks that each command it shows exists in the project.
@@ -26,17 +26,20 @@ Not released. It is being built on the `next` branch. That branch can read and w
 - [Breaking] In the legacy entry point `bits` and `padLength` are options of `share()`, and every error the library throws is a `SecretsError`, with a message that is not the one 2.x gave. The engine's own error for a result too long to hold passes through. A list of shares that is not an array, and a `newShare()` id that is neither a number nor a string, are refused where 2.x converted some of them.
 - [Breaking] In the legacy entry point `share()` tests the random source in every call, on 16 bytes that it uses for nothing else, where 2.x tested it in `init()`. It throws once its coefficients hold 128 zero bits in a row, as 2.x does, but counts them within one call, where 2.x counted from one call to the next.
 - Amended the specification on 2026-12-30: `split` refuses a random source whose first 11 bytes are all zero, `ERR_NO_RANDOM` covers that case, and the legacy entry point matches 2.1.0 for arguments of the declared types. Five test vectors were added for the first of these, and the 367 earlier ones are unchanged.
-- Added the arithmetic of the new share format, and of the old one, written without branches or table lookups that depend on secret values. It is checked on every platform the tests run on. Nothing exports it yet.
+- Added the arithmetic of the new share format, and of the old one, written without branches or table lookups that depend on secret values. It is checked on every platform the tests run on.
+- [Breaking] Added the new share format and the API of the main entry point: `split`, `combine`, `newShare`, `inspect`, `normalizeShare`, `shareToBytes`, `bytesToShare`, `hexToBytes` and `bytesToHex`, and the `SecretsError` class that every error it throws is an instance of. Secrets are bytes (`Uint8Array`), not hex strings. Shares made in the new format cannot be read by 1.x or 2.x.
+- Shares are checked: a share that was mistyped, cut short or changed, shares from different splits, and too few shares give an error instead of a wrong secret.
+- [Breaking] `init()`, `getConfig()`, `setRNG()` and `random()` are gone. Random bytes come only from the platform's `crypto.getRandomValues()`. Where it is missing, or the first 11 bytes it gives are all zero, `split` throws.
+- The library has its own SHA-256 and HMAC-SHA-256, because the platform's are asynchronous and no function of the library is. They are tested against the examples of FIPS 180-4 and RFC 4231, and against the platform's own.
+- All 372 test vectors run in the test suite and in the script for Deno, Bun and Hermes.
+- Tests check that combining does the same operations whatever the shares contain and whether they are accepted or not, and that the library wipes its copies of the secret.
+- `npm run timing` times combining against the threshold of the shares and against what is wrong with them, for use before a release. `npm run benchmark` times `split` and `combine` at the sizes of the table in section 7.1 of the specification.
 
 ### Planned for the release
 
-These come from the specification and are not built yet.
+Not written yet:
 
-- [Breaking] A new share format. Shares made by 3.0 cannot be read by 1.x or 2.x.
-- [Breaking] A new API on the main entry point: `split`, `combine`, `newShare`, `inspect`, `normalizeShare`, `shareToBytes`, `bytesToShare`, `hexToBytes` and `bytesToHex`, and the `SecretsError` class that every error is an instance of. Secrets are bytes (`Uint8Array`), not hex strings.
-- [Breaking] ES module only, for Node.js 22.12 or later.
-- [Breaking] `init()`, `getConfig()`, `setRNG()` and `random()` are removed. Random bytes come only from the platform's `crypto.getRandomValues()`. Where it is missing, or returns only zeros, `split` throws.
-- Shares are checked: a share that was mistyped, cut short or changed, shares from different splits, and too few shares give an error instead of a wrong secret.
+- A guide for moving from 2.x to 3.0, and the full documentation of the new API.
 
 ## 2.x
 
