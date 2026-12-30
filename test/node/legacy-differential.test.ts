@@ -16,13 +16,15 @@ import { byteStream, type Published, REFERENCES, referenceCall, referenceShare }
 // version. DIFFERENTIAL_RUNS sets how many inputs each of those gets. The
 // default keeps `npm test` quick; a long run is, for example:
 //
-//   DIFFERENTIAL_RUNS=2000 npx vitest run test/node/legacy-differential.test.ts
+//   DIFFERENTIAL_RUNS=2000 npx vitest run test/node/legacy-differential.test.ts --silent=false
+//
+// The comparisons made are counted, and the counts are printed at the end.
+// Vitest shows what a passing test prints only with `--silent=false`.
 //
 // Every run starts from a new seed, which fast-check prints with the input
 // when a property fails. fc.assert() returns a promise in fast-check 5, even
 // for a property that is not async: each one is awaited, or a failure would
-// not fail its test. The comparisons made are counted, and the counts
-// are printed at the end.
+// not fail its test.
 
 const RUNS = Number(process.env["DIFFERENTIAL_RUNS"] ?? 15)
 const TIMEOUT = 20_000 + 400 * RUNS
