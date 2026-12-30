@@ -7,7 +7,7 @@
  * published 2.1.0 and 1.2.0. What differs from 2.x:
  *
  * - `bits` and `padLength` are options of `share()`. There is no `init()`,
- *   and no state is kept between calls.
+ *   and no setting is kept between calls.
  * - Every error is a `SecretsError`.
  * - Random bytes come only from `crypto.getRandomValues()`. There is no
  *   `setRNG()`, `random()` or `getConfig()`.
@@ -249,6 +249,31 @@ function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int3
     return result
 }
 
+// How many zero bits the random source has given in a row, as whole
+// coefficients. As in 2.x it is counted from one call of share() to the
+// next, and only a coefficient that is not zero sets it back.
+let zeroRunBits = 0
+
+/**
+ * Counts a coefficient that was just drawn, and throws once 128 zero bits
+ * have been drawn in a row, as 2.x does since 2.0.1. Zero is a coefficient
+ * like any other, and is used like any other. A source that gives nothing
+ * but zeros is broken: every share would be the secret itself. A working
+ * source gives 128 zero bits in a row once in 2^128 times.
+ *
+ * A coefficient is a secret value, so the count is kept with masks. The one
+ * branch is on the count reaching 128, which is the error itself and says
+ * nothing about a secret (specification section 2.5).
+ */
+function countZeros(coefficient: number, f: Field): void {
+    // All ones for a coefficient of zero, and zero for any other.
+    const isZero = ~((coefficient | -coefficient) >> 31)
+    zeroRunBits = (zeroRunBits + f.bits) & isZero
+    if (zeroRunBits >= 128) {
+        throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros, 128 zero bits in a row")
+    }
+}
+
 function ownOption(options: object, name: string): unknown {
     return Object.hasOwn(options, name) ? (options as Record<string, unknown>)[name] : undefined
 }
@@ -266,7 +291,8 @@ function ownOption(options: object, name: string): unknown {
  *   default.
  * @returns The shares, in id order from 1.
  * @throws SecretsError `ERR_ARGUMENT` for a wrong argument, `ERR_NO_RANDOM`
- *   if the platform has no `crypto.getRandomValues()`.
+ *   if the platform has no `crypto.getRandomValues()`, or if it gives only
+ *   zeros: 128 zero bits in a row, counted across calls as 2.x counts them.
  */
 export function share(
     secretHex: string,
@@ -314,7 +340,9 @@ export function share(
         for (let c = 1; c !== threshold; c++) {
             let drawn = 0
             for (let b = 0; b !== bytesEach; b++) drawn = (drawn << 8) | (random[(c - 1) * bytesEach + b] as number)
-            coefficients[c] = (drawn >> unused) & f.max
+            const coefficient = (drawn >> unused) & f.max
+            countZeros(coefficient, f)
+            coefficients[c] = coefficient
         }
         // The polynomial's value at each share's id, by Horner's method. The
         // id is public; the coefficients and the value are not.

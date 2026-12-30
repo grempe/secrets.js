@@ -23,7 +23,7 @@ Not released. It is being built on the `next` branch. That branch can read and w
 - The README is rewritten for this branch. A test type checks and runs its TypeScript and JavaScript samples, and checks that each command it shows exists in the project.
 - The changelog moved from the README to this file.
 - Added the `secrets.js-grempe/legacy` entry point, which reads and writes the shares of 1.x and 2.x, with `share`, `combine`, `newShare`, `extractShareComponents`, `str2hex` and `hex2str`. For the same arguments, and for `share` the same random bytes, each returns what 2.1.0 returns and throws where 2.1.0 throws. Tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
-- [Breaking] In the legacy entry point `bits` and `padLength` are options of `share()`, and every error is a `SecretsError`, with a message that is not the one 2.x gave. A list of shares that is not an array, and a `newShare()` id that is neither a number nor a string, are refused where 2.x converted some of them. A random source that returns only zeros is no longer detected.
+- [Breaking] In the legacy entry point `bits` and `padLength` are options of `share()`, and every error is a `SecretsError`, with a message that is not the one 2.x gave. A list of shares that is not an array, and a `newShare()` id that is neither a number nor a string, are refused where 2.x converted some of them.
 - Added the arithmetic of the new share format, and of the old one, written without branches or table lookups that depend on secret values. It is checked on every platform the tests run on. Nothing exports it yet.
 
 ### Planned for the release

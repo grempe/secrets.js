@@ -69,7 +69,6 @@ What differs from 2.x:
 - `bits` and `padLength` are options of `share`, with the defaults shown. There is no `init()`, `getConfig()`, `setRNG()` or `random()`.
 - Every error is a `SecretsError` with a `code`, and the messages are not those of 2.x.
 - The list of shares must be an array, and the id given to `newShare` a number or a string. 2.x converted some other values.
-- A random source that returns only zeros is not detected. 2.x refused it after 128 zero bits.
 
 For the same arguments, and for `share` the same random bytes, each function otherwise returns what 2.1.0 returns and throws where 2.1.0 throws. The tests compare it with the published 2.1.0 and 1.2.0 at every `bits` setting from 3 to 20.
 

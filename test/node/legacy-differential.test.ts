@@ -2,7 +2,7 @@ import * as fc from "fast-check"
 import { afterAll, describe, expect, it } from "vitest"
 import { SecretsError } from "../../src/errors.ts"
 import { call, type FunctionName } from "../conformance/legacy.ts"
-import { withRandomBytes } from "../conformance/random.ts"
+import { withRandomBytes, withRandomSource } from "../conformance/random.ts"
 import { byteStream, type Published, REFERENCES, referenceCall, referenceShare } from "./legacy-reference.ts"
 
 // The legacy entry point against the published 2.1.0 and 1.2.0, on inputs
@@ -623,6 +623,157 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
         )
     })
 
+    // 2.x since 2.0.1 refuses a random source once it has given 128 zero bits
+    // in a row, as whole coefficients, and counts them from one call to the
+    // next. Legacy does the same. init() gives the published package a clean
+    // count, and legacy gets one from a coefficient that is not zero.
+    describe("when the random source gives zeros", () => {
+        const fresh = (): void => {
+            published.init(8)
+            withRandomBytes(Uint8Array.of(0xff), () => call("share", ["", 2, 2, { padLength: 1 }]))
+        }
+        /** A source that gives these bytes, and zeros after them. */
+        const from = (bytes: readonly number[]) => {
+            let at = 0
+            return (target: Uint8Array): void => {
+                for (let i = 0; i < target.length; i++) target[i] = bytes[at++] ?? 0
+            }
+        }
+        const zeros = (count: number): number[] => Array.from({ length: count }, () => 0)
+
+        /**
+         * share() with 2 of 3, on both, from the same bytes. At 8 bits it
+         * draws one byte for each 8 bits of padLength. Says what both did.
+         */
+        function both(bytes: readonly number[], padLength: number, bits = 8): "shares" | "refused" {
+            const options = { bits, padLength }
+            const expected = outcomeOf(() => referenceShare(published, "c0ffee", 3, 2, options, from(bytes)).shares)
+            const found = outcomeOf(() => withRandomSource(from(bytes), () => call("share", ["c0ffee", 3, 2, options])))
+            if ("returned" in expected) {
+                agree("share", expected, found)
+                return "shares"
+            }
+            expect(String(expected.threw)).toBe("Error: Random number generator returned invalid data.")
+            if ("returned" in found)
+                throw new Error("the reference refuses its random source, and legacy returns shares")
+            expect(found.threw).toBeInstanceOf(SecretsError)
+            expect(found.threw).toMatchObject({ code: "ERR_NO_RANDOM" })
+            counted("share, random source refused by both")
+            return "refused"
+        }
+
+        it("refuses a source that gives only zeros", () => {
+            fresh()
+            expect(both([], 128)).toBe("refused")
+            expect(both([], 1024)).toBe("refused")
+            fresh()
+        })
+
+        it("takes 127 zero bits and then a one, and refuses 128 zero bits", () => {
+            fresh()
+            expect(both([...zeros(15), 0x01], 128)).toBe("shares")
+            expect(both([...zeros(15), 0x80], 128)).toBe("shares")
+            expect(both(zeros(16), 128)).toBe("refused")
+            fresh()
+        })
+
+        it("refuses zeros that start part way through, once there are 128 bits of them", () => {
+            fresh()
+            // 32 coefficients: 5 that are not zero and 27 that are.
+            expect(both([1, 2, 3, 4, 5], 256)).toBe("refused")
+            fresh()
+            // 17 and then 15 zeros, which are 120 bits: not yet.
+            expect(both([...Array.from({ length: 17 }, (_, i) => i + 1)], 256)).toBe("shares")
+            fresh()
+            // Runs of 15 zeros with something else between them.
+            expect(both([...zeros(15), 9, ...zeros(15), 9], 256)).toBe("shares")
+            fresh()
+        })
+
+        it("counts from one call to the next, until a coefficient is not zero", () => {
+            fresh()
+            // The first call ends with 12 zero coefficients, and the second starts with 4 more.
+            expect(both([...Array.from({ length: 20 }, () => 0xa5)], 256)).toBe("shares")
+            expect(both([...zeros(3), 7, ...Array.from({ length: 12 }, () => 0x5a)], 128)).toBe("shares")
+            expect(both([...Array.from({ length: 20 }, () => 0xa5)], 256)).toBe("shares")
+            expect(both([...zeros(4), 7, ...Array.from({ length: 11 }, () => 0x5a)], 128)).toBe("refused")
+            // Once refused, the next zero is refused too.
+            expect(both([0, ...Array.from({ length: 15 }, () => 0x5a)], 128)).toBe("refused")
+            expect(both([...Array.from({ length: 16 }, () => 0x5a)], 128)).toBe("shares")
+            expect(both([0, ...Array.from({ length: 15 }, () => 0x5a)], 128)).toBe("shares")
+            fresh()
+        })
+
+        it("judges the coefficient, not the bytes: bits of a byte that are not used do not count", () => {
+            fresh()
+            // At 3 bits the coefficient is in the first hex digit of each byte: 43 of them.
+            expect(
+                both(
+                    Array.from({ length: 43 }, () => 0x0f),
+                    129,
+                    3,
+                ),
+            ).toBe("refused")
+            fresh()
+            expect(
+                both(
+                    Array.from({ length: 43 }, () => 0x10),
+                    129,
+                    3,
+                ),
+            ).toBe("shares")
+            // At 12 bits, in the first three hex digits of two bytes: 11 of them.
+            fresh()
+            expect(
+                both(
+                    Array.from({ length: 22 }, () => 0x0f).map((byte, i) => (i % 2 === 0 ? 0 : byte)),
+                    132,
+                    12,
+                ),
+            ).toBe("refused")
+            fresh()
+            expect(
+                both(
+                    Array.from({ length: 22 }, (_, i) => (i % 2 === 0 ? 0 : 0x10)),
+                    132,
+                    12,
+                ),
+            ).toBe("shares")
+            fresh()
+        })
+
+        it("counts whole coefficients at every field size", () => {
+            for (const bits of ALL_BITS) {
+                // One coefficient more than fit in 127 bits, each of them zero: refused at the last.
+                const coefficients = Math.ceil(128 / bits)
+                const bytesEach = Math.ceil(bits / 8)
+                const options = { bits, padLength: bits * coefficients }
+                const run = (last: number): Outcome[] => {
+                    const bytes = [
+                        ...zeros(bytesEach * (coefficients - 1)),
+                        ...Array.from({ length: bytesEach }, () => last),
+                    ]
+                    published.init(bits)
+                    withRandomBytes(new Uint8Array(bytesEach).fill(0xff), () =>
+                        call("share", ["", 2, 2, { bits, padLength: 1 }]),
+                    )
+                    return [
+                        outcomeOf(() => referenceShare(published, "", 2, 2, options, from(bytes)).shares),
+                        outcomeOf(() => withRandomSource(from(bytes), () => call("share", ["", 2, 2, options]))),
+                    ]
+                }
+                const [refusedByReference, refusedByLegacy] = run(0) as [Outcome, Outcome]
+                expect("threw" in refusedByReference && "threw" in refusedByLegacy, `${bits} bits, only zeros`).toBe(
+                    true,
+                )
+                const [expected, found] = run(0xff) as [Outcome, Outcome]
+                expect("returned" in expected, `${bits} bits, a last coefficient that is not zero`).toBe(true)
+                agree("share", expected, found)
+            }
+            fresh()
+        })
+    })
+
     describe("where legacy differs from it on purpose", () => {
         it("a String object is a share for both", () => {
             const objects = ["8011c0ffee", "8022c0ffee"].map((made) => new String(made))
@@ -656,24 +807,6 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
             expect(referenceCall(published, "newShare", [new String("3"), shares])).toBe(third)
             expect(() => call("newShare", [[3], shares])).toThrow(SecretsError)
             expect(() => call("newShare", [new String("3"), shares])).toThrow(SecretsError)
-        })
-
-        it("a random source that gives only zeros is not refused, where the published package refuses it after 128 zero bits", () => {
-            const zeros = (bytes: Uint8Array): void => {
-                bytes.fill(0)
-            }
-            try {
-                expect(() => referenceShare(published, "c0ffee", 3, 2, undefined, zeros)).toThrow(
-                    "Random number generator returned invalid data.",
-                )
-            } finally {
-                // init() gives the package a clean record of its random source again.
-                published.init()
-            }
-            const shares = withRandomBytes(new Uint8Array(16), () => call("share", ["c0ffee", 3, 2])) as string[]
-            expect(shares.map((made) => made.slice(3))).toEqual(
-                Array.from({ length: 3 }, () => `${"0".repeat(25)}1c0ffee`),
-            )
         })
     })
 })
