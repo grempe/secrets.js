@@ -3,10 +3,11 @@ name: CI
 # The matrix of specification section 9. Every job installs with
 # `npm ci --ignore-scripts`: no package's install script runs.
 #
-# The versions of Node, Deno, Bun and the workflow linters come from
-# .tool-versions, the file mise reads on a developer's machine, so CI and
-# a local `npm run check` use the same ones. The exception is the Node
-# matrix of the test job, which names its three versions itself.
+# mise installs Node, Deno, Bun and the workflow linters, at the versions in
+# .tool-versions, as it does on a developer's machine after `mise install`.
+# So CI and a local `npm run check` use the same tools. Each job installs
+# only what it needs. The exception is the Node matrix of the test job,
+# which runs the newest release of each of its three major versions.
 #
 # Nothing here publishes, and no job has more than read access.
 
@@ -30,9 +31,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - name: Biome
         run: npm run lint
@@ -48,6 +50,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
+          version: 2026.12.21
           install_args: actionlint shellcheck zizmor
       - name: actionlint
         run: actionlint
@@ -65,13 +68,20 @@ jobs:
       fail-fast: false
       matrix:
         node: [22, 24, 26]
+    env:
+      # In place of the Node version in .tool-versions: the newest release
+      # of this major version.
+      MISE_NODE_VERSION: ${{ matrix.node }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version: ${{ matrix.node }}
+          version: 2026.12.21
+          install_args: node
+          # One cache for each Node version of the matrix.
+          cache_key_prefix: mise-v1-node${{ matrix.node }}
       - run: npm ci --ignore-scripts
       - name: Tests, with 100% coverage of src/ required
         run: npm test
@@ -89,9 +99,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - name: Install the browser
         run: npx playwright install --with-deps "$BROWSER"
@@ -109,9 +120,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - name: Tests
         run: npm run test:workers
@@ -123,9 +135,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          deno-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: deno
       - name: Conformance script
         run: deno run test/conformance/plain.ts
 
@@ -136,9 +149,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          bun-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: bun
       - name: Conformance script
         run: bun run test/conformance/plain.ts
 
@@ -157,9 +171,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - name: Restore the Hermes build
         id: hermes
@@ -196,9 +211,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Build an application that uses the packed library, and run it
@@ -213,9 +229,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
-          node-version-file: .tool-versions
+          version: 2026.12.21
+          install_args: node
       - run: npm ci --ignore-scripts
       - run: npm run build
       - name: Package contents, publint, Are The Types Wrong, and an application that uses it
