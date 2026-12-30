@@ -6,6 +6,11 @@ import { everyRowLength, everyWordProduct, plainMul, ROW_LENGTHS } from "./confo
 // checks themselves are in test/conformance/arithmetic.ts, which the plain
 // conformance script also runs, so that Deno, Bun and Hermes do exactly what
 // is done here.
+// The checks of every case take a fraction of a second. On the instrumented
+// code of the mutation tests, or on a busy machine, they have taken more
+// than the 5 seconds a test gets by default.
+const EXHAUSTIVE = 120_000
+
 describe("a row", () => {
     it("is a copy of the bytes, filled up to a whole number of words with zeros", () => {
         const bytes = Uint8Array.of(1, 2, 3, 4, 5)
@@ -82,14 +87,22 @@ describe("the row operations", () => {
         expect([...rowBytes(out, 4)]).toEqual([1, 2, 3, 4])
     })
 
-    it("multiply every byte value, in every position in a word, by every constant", () => {
-        expect(everyWordProduct()).toBe(1572864)
-    })
+    it(
+        "multiply every byte value, in every position in a word, by every constant",
+        () => {
+            expect(everyWordProduct()).toBe(1572864)
+        },
+        EXHAUSTIVE,
+    )
 
-    it("work on rows that are not a whole number of words", () => {
-        expect(ROW_LENGTHS.filter((length) => length % 4 !== 0).length).toBeGreaterThan(10)
-        let bytes = 0
-        for (const length of ROW_LENGTHS) bytes += length
-        expect(everyRowLength()).toBe(4 * 8 * bytes)
-    })
+    it(
+        "work on rows that are not a whole number of words",
+        () => {
+            expect(ROW_LENGTHS.filter((length) => length % 4 !== 0).length).toBeGreaterThan(10)
+            let bytes = 0
+            for (const length of ROW_LENGTHS) bytes += length
+            expect(everyRowLength()).toBe(4 * 8 * bytes)
+        },
+        EXHAUSTIVE,
+    )
 })

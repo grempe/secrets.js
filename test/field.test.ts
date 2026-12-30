@@ -16,6 +16,11 @@ import {
 // that 1.x and 2.x have. The checks themselves are in
 // test/conformance/arithmetic.ts, which the plain conformance script also
 // runs, so that Deno, Bun and Hermes do exactly what is done here.
+// The checks of every case take a fraction of a second. On the instrumented
+// code of the mutation tests, or on a busy machine, they have taken more
+// than the 5 seconds a test gets by default.
+const EXHAUSTIVE = 120_000
+
 describe("GF(2^8), the field of share format 3", () => {
     it("has the check values of section 2.5", () => {
         expect(multiply(0x02, 0x80, GF256)).toBe(0x1d)
@@ -30,9 +35,13 @@ describe("GF(2^8), the field of share format 3", () => {
         expect(GF256).toEqual({ bits: 8, top: 7, max: 255, low: 0x1d })
     })
 
-    it("multiplies every pair of bytes as section 2.5 does", () => {
-        expect(everyProduct()).toBe(65536)
-    })
+    it(
+        "multiplies every pair of bytes as section 2.5 does",
+        () => {
+            expect(everyProduct()).toBe(65536)
+        },
+        EXHAUSTIVE,
+    )
 
     it("inverts every byte but zero, and gives zero for zero", () => {
         expect(everyInverse()).toBe(255)
@@ -79,14 +88,22 @@ describe("the fields of 1.x and 2.x", () => {
         expect(multiply(0xfffff, 0xfffff, field(20))).toBe(tableMul(0xfffff, 0xfffff, tables(20)))
     })
 
-    it.each(LEGACY_BITS)("multiply and invert as the tables of 2.1.0 do, at %i bits", (bits) => {
-        const elements = bits <= 8 ? 2 ** bits : 256
-        expect(fieldAgainstTables(bits)).toBe(elements * elements + elements)
-    })
+    it.each(LEGACY_BITS)(
+        "multiply and invert as the tables of 2.1.0 do, at %i bits",
+        (bits) => {
+            const elements = bits <= 8 ? 2 ** bits : 256
+            expect(fieldAgainstTables(bits)).toBe(elements * elements + elements)
+        },
+        EXHAUSTIVE,
+    )
 
-    it("are checked on 877,368 products and inverses in all", () => {
-        expect(everyField()).toBe(877368)
-    })
+    it(
+        "are checked on 877,368 products and inverses in all",
+        () => {
+            expect(everyField()).toBe(877368)
+        },
+        EXHAUSTIVE,
+    )
 
     it("at 8 bits are the field of share format 3", () => {
         const reference = tables(8)
