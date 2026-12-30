@@ -257,7 +257,7 @@ main()
 // => true
 ```
 
-This was run with the packed library on Node.js 22.17, 22.18, 22.24, 24.24 and 26.13. It was not run on 22.12 itself.
+This was run with the packed library on Node.js 22.17, 22.18, 22.24, 24.24 and 26.13, and with the built library on 22.12.0 and 22.13.0. On Node.js 22.12 the first `require()` of an ES module makes Node.js print an `ExperimentalWarning`; from 22.13 on it prints nothing.
 
 For TypeScript, the package check runs [Are The Types Wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) on the packed library. The types are found with `moduleResolution` set to `node16` from an ES module, and with `bundler`. They are not found with `node10`, the old setting. For `node16` from a file that TypeScript compiles to CommonJS, the tool reports that only a dynamic import is allowed.
 

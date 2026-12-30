@@ -407,6 +407,7 @@ console.log(recover([first, "80132afcfe38ac93429cf046bb3f0373b94"]))
 | Hermes, the engine of React Native | The same script | Only on a developer's machine, after `npm run build:hermes` |
 
 - The versions of Deno and Bun that the checks use are pinned in [.tool-versions](.tool-versions). The tests on Node.js 22, 24 and 26 use the newest release of each.
+- Node.js 22.12.0, the oldest version the package allows, cannot run the test suite's tools. The smaller script was run on it once, on a developer's machine, with the 372 vectors, and so was the built library.
 - Hermes alone has no `crypto` object, so `split` throws `ERR_NO_RANDOM` there, and the script checks that it does. An application has to supply `crypto.getRandomValues()`. The library was not run inside a React Native application.
 - The package is also built into a small application with webpack, Vite, esbuild and Rollup, and each build is run.
 
