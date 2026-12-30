@@ -6,7 +6,7 @@
 //   deno run scripts/benchmark.ts
 //   bun run scripts/benchmark.ts
 //
-// It uses nothing that only Node has. The whole run takes about a minute.
+// It uses nothing that only Node has. A run takes most of a minute.
 // Each figure is the median of repeated calls: at least 3, and as many as
 // fit in 0.3 s, up to 2,000; one call when a call takes more than 2 s.
 import { combine, split } from "../src/index.ts"

@@ -14,7 +14,24 @@
 // Each case is a list of the same number of shares of the same length. The
 // cases are timed in turn, a batch of calls each, round after round, so
 // that whatever else the machine does falls on all of them alike. The
-// figure for a case is the median of its batches.
+// figure for a case is the time that a tenth of its batches are faster
+// than. The middle value is not used: on JavaScriptCore (Bun) the batches
+// fall into two groups about a fifth apart, whatever the list, and the
+// middle value of a case lands in one or the other by chance.
+//
+// The whole measurement is made five times, each time with lists made anew
+// from a new secret, and a case's result is the middle one of its five
+// differences. One list can be a few percent slower than another of the
+// very same kind for as long as the program runs, for reasons of the
+// engine's own (seen on Bun, between two lists of the same threshold). A
+// difference that comes from the library shows in every trial, and one
+// that comes from a single list does not. The lowest and the highest of
+// the five are printed after the middle one.
+//
+// Every list is made the same way, by split() or from bytes. That matters:
+// V8 reads a string that is a slice of another about 4% slower than the
+// same text in a string of its own, so a list of copies made by slicing
+// would differ from its original for a reason that is not in the library.
 //
 // Accepted lists are compared with one another, and refused lists with one
 // another. The run fails when a case differs from the first of its kind by
@@ -30,7 +47,11 @@ import { build, CHECK, HEADER } from "../src/share.ts"
 
 /** More than this, in percent, and the same-work rule is taken as broken. */
 const LIMIT = 3
-const ROUNDS = 201
+/** How often the whole measurement is made, each time with lists made anew. */
+const TRIALS = 5
+/** Rounds of a trial that count, and rounds before them that do not. */
+const ROUNDS = 60
+const WARM_UP = 10
 
 type Case = { readonly name: string; readonly shares: string[]; readonly accepted: boolean }
 
@@ -76,9 +97,16 @@ function attempt(shares: string[]): boolean {
     }
 }
 
-function median(values: number[]): number {
+/** The middle value. */
+function middle(values: number[]): number {
     values.sort((a, b) => a - b)
     return values[values.length >> 1] as number
+}
+
+/** The value that a tenth of the values are below. */
+function lowTenth(values: number[]): number {
+    values.sort((a, b) => a - b)
+    return values[Math.floor(values.length / 10)] as number
 }
 
 /** What throwing and catching the library's error costs alone, in milliseconds. */
@@ -97,13 +125,28 @@ function costOfThrowing(): number {
         batches.push((performance.now() - start) / 20_000)
     }
     if (codes === 0) throw new Error("nothing was thrown")
-    return median(batches)
+    return lowTenth(batches)
 }
 
 const micro = (ms: number): string => `${(ms * 1000).toFixed(2)} microseconds`
-const percentOf = (ms: number, base: number): string => {
-    const percent = ((ms - base) / base) * 100
-    return `${percent >= 0 ? "+" : ""}${percent.toFixed(2)}%`
+const signed = (percent: number): string => `${percent >= 0 ? "+" : ""}${percent.toFixed(2)}%`
+
+/** The fastest-tenth figure of each case, in milliseconds a call, from one set of lists. */
+function measure(cases: readonly Case[], calls: number): number[] {
+    const times = cases.map((): number[] => [])
+    // Rounds before the first that counts let the engine compile the code.
+    for (let round = -WARM_UP; round < ROUNDS; round++) {
+        for (let turn = 0; turn < cases.length; turn++) {
+            // A different case goes first in each round.
+            const which = (turn + round + WARM_UP) % cases.length
+            const shares = (cases[which] as Case).shares
+            const start = performance.now()
+            for (let call = 0; call < calls; call++) attempt(shares)
+            const ms = performance.now() - start
+            if (round >= 0) (times[which] as number[]).push(ms / calls)
+        }
+    }
+    return times.map(lowTenth)
 }
 
 let failed = false
@@ -113,41 +156,46 @@ for (const [bytes, given, calls] of [
     [32, 20, 60],
     [1024, 20, 12],
 ] as const) {
-    const cases = casesOf(bytes, given)
-    for (const { name, shares, accepted } of cases) {
-        if (attempt(shares) !== accepted) throw new Error(`${name}: not the outcome the test expects`)
-    }
-    const times = cases.map((): number[] => [])
-    // Rounds before the first that counts let the engine compile the code.
-    for (let round = -20; round < ROUNDS; round++) {
-        for (let turn = 0; turn < cases.length; turn++) {
-            // A different case goes first in each round.
-            const which = (turn + round + 20) % cases.length
-            const shares = (cases[which] as Case).shares
-            const start = performance.now()
-            for (let call = 0; call < calls; call++) attempt(shares)
-            const ms = performance.now() - start
-            if (round >= 0) (times[which] as number[]).push(ms / calls)
+    // For each case, its difference from the first of its kind in each
+    // trial, in percent; and for each trial what a refusal costs more.
+    let names: string[] = []
+    let kinds: boolean[] = []
+    const differences: number[][] = []
+    const perCall = { true: [] as number[], false: [] as number[] }
+    for (let trial = 0; trial < TRIALS; trial++) {
+        const cases = casesOf(bytes, given)
+        for (const { name, shares, accepted } of cases) {
+            if (attempt(shares) !== accepted) throw new Error(`${name}: not the outcome the test expects`)
         }
-    }
-    const medians = times.map(median)
-    console.log(`\n${given} shares of a ${bytes}-byte secret`)
-    const firstOf = { true: Number.NaN, false: Number.NaN }
-    for (const accepted of [true, false]) {
-        cases.forEach((one, i) => {
-            if (one.accepted !== accepted) return
-            const ms = medians[i] as number
-            const key = `${accepted}` as const
-            if (Number.isNaN(firstOf[key])) {
-                firstOf[key] = ms
-                console.log(`  ${accepted ? "accepted" : "refused"}: ${micro(ms)} a call`)
-            }
-            const over = Math.abs(ms - firstOf[key]) / firstOf[key] > LIMIT / 100
-            if (over) failed = true
-            console.log(`    ${percentOf(ms, firstOf[key])}  ${one.name}${over ? `  <-- more than ${LIMIT}%` : ""}`)
+        names = cases.map((one) => one.name)
+        kinds = cases.map((one) => one.accepted)
+        const figures = measure(cases, calls)
+        const first = { true: figures[kinds.indexOf(true)] as number, false: figures[kinds.indexOf(false)] as number }
+        perCall.true.push(first.true)
+        perCall.false.push(first.false)
+        figures.forEach((ms, i) => {
+            const base = first[`${kinds[i] as boolean}`]
+            differences[i] ??= []
+            differences[i].push(((ms - base) / base) * 100)
         })
     }
-    console.log(`  a refused call takes ${micro(firstOf.false - firstOf.true)} more than an accepted one`)
+    console.log(`\n${given} shares of a ${bytes}-byte secret`)
+    const typical = { true: middle(perCall.true), false: middle(perCall.false) }
+    for (const accepted of [true, false]) {
+        console.log(`  ${accepted ? "accepted" : "refused"}: ${micro(typical[`${accepted}`])} a call`)
+        names.forEach((name, i) => {
+            if (kinds[i] !== accepted) return
+            const all = (differences[i] as number[]).slice().sort((x, y) => x - y)
+            const percent = middle(all)
+            const over = Math.abs(percent) > LIMIT
+            if (over) failed = true
+            const range = `${signed(all[0] as number)} to ${signed(all[all.length - 1] as number)}`
+            console.log(
+                `    ${signed(percent).padStart(7)}  (${range})  ${name}${over ? `  <-- more than ${LIMIT}%` : ""}`,
+            )
+        })
+    }
+    console.log(`  a refused call takes ${micro(typical.false - typical.true)} more than an accepted one`)
 }
 console.log(`\nthrowing and catching the error, with nothing else, takes ${micro(costOfThrowing())}`)
 console.log(
