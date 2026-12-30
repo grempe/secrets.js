@@ -105,6 +105,20 @@ function turn(word: number, n: number): number {
 }
 
 /**
+ * Writes the length in bits of a message of `length` bytes: 8 bytes, high
+ * byte first, from position `at` of `view`.
+ *
+ * The length in bits is 8 times the length. Its high 32 bits are the
+ * length divided by 2^29, and `<<` keeps the low 32 bits of the rest. This
+ * is a function of its own so that it can be tested for a message of 512
+ * MiB or more, where the high bits are not zero, without hashing one.
+ */
+export function writeBitLength(view: DataView, at: number, length: number): void {
+    view.setUint32(at, Math.floor(length / 0x20000000))
+    view.setUint32(at + 4, length << 3)
+}
+
+/**
  * The SHA-256 digest of `message`: 32 bytes, in an array of its own.
  *
  * Its working memory is wiped before it returns. The digest is the
@@ -119,10 +133,7 @@ export function sha256(message: Uint8Array): Uint8Array {
     padded.set(message)
     padded[length] = 0x80
     const blocks = new DataView(padded.buffer)
-    // The length in bits is 8 times the length: its high 32 bits are the
-    // length divided by 2^29, and `<<` keeps the low 32 of the rest.
-    blocks.setUint32(size - 8, Math.floor(length / 0x20000000))
-    blocks.setUint32(size - 4, length << 3)
+    writeBitLength(blocks, size - 8, length)
 
     const state = new Int32Array(START)
     const w = new Int32Array(64)

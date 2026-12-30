@@ -1,7 +1,7 @@
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import { hmacSha256 } from "../src/hmac.ts"
-import { sha256 } from "../src/sha256.ts"
+import { sha256, writeBitLength } from "../src/sha256.ts"
 import { bytesFromHex } from "./conformance/random.ts"
 
 const ascii = (text: string): Uint8Array => Uint8Array.from(text, (character) => character.charCodeAt(0))
@@ -85,6 +85,45 @@ describe("SHA-256", () => {
                 expect(hex(sha256(message))).toBe(hex(expected))
             }),
         )
+    })
+})
+
+// The last 8 bytes of a padded message are its length in bits. The first 4
+// of them are zero for every message of less than 512 MiB, so no test that
+// hashes a message can see whether they are worked out correctly. The
+// function that writes them is tested here by itself.
+describe("the length in bits that ends a padded message", () => {
+    const written = (length: number): string => {
+        const bytes = new Uint8Array(12).fill(0xee)
+        writeBitLength(new DataView(bytes.buffer), 2, length)
+        return hex(bytes)
+    }
+    // The same number, worked out with whole numbers of any size.
+    const expected = (length: number): string => `eeee${(BigInt(length) * 8n).toString(16).padStart(16, "0")}eeee`
+
+    it("is 8 times the length in bytes, as 8 bytes with the high byte first, at the place asked for", () => {
+        expect(written(0)).toBe("eeee0000000000000000eeee")
+        expect(written(1)).toBe("eeee0000000000000008eeee")
+        expect(written(3)).toBe("eeee0000000000000018eeee")
+        expect(written(0x1fff_ffff)).toBe("eeee00000000fffffff8eeee")
+    })
+
+    it("carries into the high 4 bytes from 512 MiB on", () => {
+        expect(written(0x2000_0000)).toBe("eeee0000000100000000eeee")
+        expect(written(0x2000_0001)).toBe("eeee0000000100000008eeee")
+        expect(written(0x3fff_ffff)).toBe("eeee00000001fffffff8eeee")
+        expect(written(0xffff_ffff)).toBe("eeee00000007fffffff8eeee")
+        expect(written(0x1_0000_0000)).toBe("eeee0000000800000000eeee")
+        // The longest array there can be is far shorter than this.
+        expect(written(2 ** 50 + 5)).toBe("eeee0020000000000028eeee")
+    })
+
+    it("agrees with whole-number arithmetic for lengths around every power of two up to 2^50", () => {
+        for (let power = 0; power <= 50; power++) {
+            for (const length of [2 ** power - 1, 2 ** power, 2 ** power + 1, 3 * 2 ** power + 7]) {
+                expect(written(length), `${length}`).toBe(expected(length))
+            }
+        }
     })
 })
 
