@@ -107,9 +107,9 @@ export function split(
     options: {
         shares: number
         threshold: number
-        padTo?: number
-        showThreshold?: boolean
-        labels?: boolean
+        padTo?: number | undefined
+        showThreshold?: boolean | undefined
+        labels?: boolean | undefined
     },
 ): string[] {
     if (!isBytes(secret)) refuse("the secret must be a Uint8Array")
@@ -380,7 +380,7 @@ export function combine(shares: readonly string[]): Uint8Array {
  * @throws SecretsError `ERR_ARGUMENT` for a wrong id or option, before the
  *   shares are looked at. Otherwise as {@link combine}.
  */
-export function newShare(id: number, shares: readonly string[], options?: { labels?: boolean }): string {
+export function newShare(id: number, shares: readonly string[], options?: { labels?: boolean | undefined }): string {
     if (!isWhole(id, 1, 255)) refuse("id must be a whole number from 1 to 255")
     const labels = labelsOf(options)
     const used: Memory[] = []
@@ -431,7 +431,7 @@ export function inspect(share: string): {
  * @throws SecretsError `ERR_ARGUMENT` for a wrong option. Otherwise as
  *   {@link inspect}.
  */
-export function normalizeShare(share: string, options?: { labels?: boolean }): string {
+export function normalizeShare(share: string, options?: { labels?: boolean | undefined }): string {
     const labels = labelsOf(options)
     return write(decode(share, undefined), labels)
 }
@@ -455,7 +455,7 @@ export function shareToBytes(share: string): Uint8Array {
  *   65,547 bytes, `ERR_SHARE_VERSION`, `ERR_SHARE_CHECKSUM`, and
  *   `ERR_SHARE_FORMAT` for a shown threshold of 1 or an id of 0.
  */
-export function bytesToShare(bytes: Uint8Array, options?: { labels?: boolean }): string {
+export function bytesToShare(bytes: Uint8Array, options?: { labels?: boolean | undefined }): string {
     if (!isBytes(bytes)) refuse("bytes must be a Uint8Array")
     const labels = labelsOf(options)
     // The size is checked before anything is copied.

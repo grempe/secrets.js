@@ -39,6 +39,29 @@ const nested: string[] = split(shareToBytes(text), { shares: 3, threshold: 2 })
 const share: string = bytesToShare(combine(nested), { labels: false })
 const hex: string = bytesToHex(recovered)
 
+// An option that is undefined takes its default, as one that is left out
+// does. So an application may pass a value it has or has not, also under
+// exactOptionalPropertyTypes, which this file is checked with.
+const maybe = undefined as number | undefined
+const flag = undefined as boolean | undefined
+const defaults: string[] = split(secret, {
+    shares: 5,
+    threshold: 3,
+    padTo: undefined,
+    showThreshold: undefined,
+    labels: undefined,
+})
+const chosen: string[] = split(secret, { shares: 5, threshold: 3, padTo: maybe, showThreshold: flag, labels: flag })
+const made: string = newShare(8, shares, { labels: undefined })
+const written: string = normalizeShare(made, { labels: flag })
+const fromBytes: string = bytesToShare(shareToBytes(written), { labels: undefined })
+const noOptions: string = newShare(9, shares, undefined)
+const old: string[] = legacy.share("c0ffee", 3, 2, { bits: undefined, padLength: undefined })
+// @ts-expect-error: null is not undefined, and is refused
+split(secret, { shares: 5, threshold: 3, padTo: null })
+// @ts-expect-error: the number of shares and the threshold have no default
+split(secret, { shares: undefined, threshold: 3 })
+
 // @ts-expect-error: a secret is bytes, not text
 split("a secret", { shares: 5, threshold: 3 })
 // @ts-expect-error: the threshold has no default
@@ -54,4 +77,4 @@ newShare("6", shares)
 // @ts-expect-error: what combine returns is bytes, not text
 const notText: string = combine(shares)
 
-export { about, all, error, hex, legacy, notACode, notText, share }
+export { about, all, chosen, defaults, error, fromBytes, hex, legacy, noOptions, notACode, notText, old, share }
