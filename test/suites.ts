@@ -12,3 +12,10 @@ export const nodeOnlyTests: string[] = ["test/node/*.test.ts"]
  * them out (vitest.mutation.config.ts).
  */
 export const differentialTests: string[] = ["test/node/legacy-differential.test.ts"]
+
+/**
+ * The tests whose whole input fast-check makes up anew each run. The
+ * mutation tests leave them out as well: every mutant has to be killed by a
+ * test that does the same thing every time.
+ */
+export const propertyTests: string[] = ["test/properties.test.ts"]
