@@ -418,14 +418,14 @@ Measured with `npm run benchmark` on an Apple M3 Max with Node.js 26.13. "Combin
 
 | Secret | Shares | Split | Combine |
 |---|---|---|---|
-| 32 bytes | 3 of 5 | 0.017 ms | 0.012 ms |
-| 32 bytes | 10 of 20 | 0.060 ms | 0.031 ms |
-| 32 bytes | 128 of 255 | 2.5 ms | 0.79 ms |
-| 1 KiB | 50 of 100 | 6.7 ms | 2.2 ms |
-| 65,520 bytes, the longest | 3 of 5 | 5.1 ms | 3.5 ms |
+| 32 bytes | 3 of 5 | 0.022 ms | 0.017 ms |
+| 32 bytes | 10 of 20 | 0.075 ms | 0.046 ms |
+| 32 bytes | 128 of 255 | 2.6 ms | 0.96 ms |
+| 1 KiB | 50 of 100 | 6.8 ms | 2.3 ms |
+| 65,520 bytes, the longest | 3 of 5 | 5.2 ms | 3.5 ms |
 | 65,520 bytes | 50 of 100 | 0.41 s | 0.14 s |
-| 65,520 bytes | 128 of 255 | 2.4 s | 0.70 s, and 2.5 s from all 255 |
-| 65,520 bytes | 255 of 255 | 4.6 s | 2.5 s |
+| 65,520 bytes | 128 of 255 | 2.4 s | 0.71 s, and 2.5 s from all 255 |
+| 65,520 bytes | 255 of 255 | 4.7 s | 2.6 s |
 
 - The slow rows need a very large secret and very many shares together. To share something big, encrypt it and split the key.
 - A `combine` that is refused because the shares do not make a valid secret has done the same work as one that succeeds, up to the decision. A `newShare` that is accepted then makes the check of the new share and writes it, which one that is refused does not.
