@@ -1,0 +1,77 @@
+{
+    "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "useIgnoreFile": true
+    },
+    "files": {
+        "ignoreUnknown": true,
+        "includes": [
+            "*.json",
+            "*.ts",
+            "src/**",
+            "test/**",
+            "scripts/**",
+            ".github/**",
+            "!test/fixtures",
+            "!package-lock.json"
+        ]
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 120,
+        "lineEnding": "lf"
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "double",
+            "semicolons": "asNeeded",
+            "trailingCommas": "all"
+        }
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "preset": "recommended",
+            "correctness": {
+                "noUnusedImports": "error",
+                "noUnusedVariables": "error",
+                "noUnusedFunctionParameters": "error"
+            },
+            "complexity": {
+                "useLiteralKeys": "off"
+            },
+            "style": {
+                "noParameterAssign": "error",
+                "useConst": "error",
+                "useImportType": "error",
+                "useExportType": "error",
+                "useNodejsImportProtocol": "error",
+                "useThrowOnlyError": "error"
+            },
+            "suspicious": {
+                "noExplicitAny": "error",
+                "noConsole": "off"
+            }
+        }
+    },
+    "overrides": [
+        {
+            "includes": ["**/*.yml"],
+            "formatter": {
+                "indentWidth": 2
+            }
+        }
+    ],
+    "assist": {
+        "enabled": true,
+        "actions": {
+            "source": {
+                "organizeImports": "on"
+            }
+        }
+    }
+}

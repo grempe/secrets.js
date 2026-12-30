@@ -1,0 +1,35 @@
+{
+    // Shared by tsconfig.json (type check of everything) and
+    // tsconfig.build.json (what is published). Specification section 9:
+    // the strictest settings, and only syntax that Node, Deno and Bun run
+    // without a build step.
+    "compilerOptions": {
+        "target": "es2022",
+        "lib": ["es2022"],
+        "module": "nodenext",
+        "moduleResolution": "nodenext",
+        "moduleDetection": "force",
+        "types": [],
+
+        "strict": true,
+        "noUncheckedIndexedAccess": true,
+        "exactOptionalPropertyTypes": true,
+        "noImplicitOverride": true,
+        "noImplicitReturns": true,
+        "noFallthroughCasesInSwitch": true,
+        "noPropertyAccessFromIndexSignature": true,
+        "noUncheckedSideEffectImports": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "allowUnreachableCode": false,
+        "allowUnusedLabels": false,
+        "forceConsistentCasingInFileNames": true,
+
+        "erasableSyntaxOnly": true,
+        "verbatimModuleSyntax": true,
+        "isolatedModules": true,
+        "rewriteRelativeImportExtensions": true,
+
+        "skipLibCheck": false
+    }
+}

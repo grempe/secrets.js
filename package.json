@@ -1,40 +1,76 @@
 {
     "name": "secrets.js-grempe",
-    "version": "2.1.0",
+    "version": "3.0.0-alpha.0",
+    "private": true,
     "description": "Shamir's threshold secret sharing scheme for JavaScript.",
-    "main": "secrets.js",
-    "types": "./secrets.js.d.ts",
-    "typings": "./secrets.js.d.ts",
+    "type": "module",
+    "sideEffects": false,
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./legacy": {
+            "types": "./dist/legacy.d.ts",
+            "default": "./dist/legacy.js"
+        }
+    },
     "files": [
-        "secrets.js",
-        "secrets.min.js",
-        "secrets.js.d.ts",
+        "dist",
         "SECURITY.md"
     ],
-    "devDependencies": {
-        "acorn": "^8.19.2",
-        "jasmine": "^7.1.0",
-        "jasmine-browser-runner": "^5.1.0",
-        "uglify-js": "^3.19.3"
+    "engines": {
+        "node": ">=22.12"
+    },
+    "publishConfig": {
+        "access": "public",
+        "provenance": true,
+        "tag": "next"
     },
     "scripts": {
-        "build": "node scripts/minify.js",
-        "build:check": "node scripts/minify.js --check",
-        "package:check": "node scripts/check-package.js",
-        "smoke": "node scripts/smoke.js",
-        "test": "jasmine",
-        "test:min": "SECRETS_JS=secrets.min.js jasmine",
-        "test:browser": "jasmine-browser-runner runSpecs --config=spec/support/jasmine-browser.mjs",
-        "test:browser:min": "SECRETS_JS=secrets.min.js jasmine-browser-runner runSpecs --config=spec/support/jasmine-browser.mjs",
-        "serve:browser": "jasmine-browser-runner serve --config=spec/support/jasmine-browser.mjs",
-        "test-browser": "open SpecRunner.html",
-        "test-browser-min": "npm run build && open SpecRunnerMinified.html",
-        "test-benchmark": "npm run build && open benchmark/benchmark.html",
-        "version": "npm run build && git add secrets.min.js"
+        "build": "node scripts/build.ts",
+        "check": "node scripts/check.ts",
+        "check:quick": "node scripts/check.ts --quick",
+        "check:bundlers": "node scripts/check-bundlers.ts",
+        "check:package": "node scripts/check-package.ts",
+        "conformance": "node test/conformance/plain.ts",
+        "conformance:bun": "bun run test/conformance/plain.ts",
+        "conformance:deno": "deno run test/conformance/plain.ts",
+        "conformance:hermes": "node scripts/hermes.ts",
+        "format": "biome check --write .",
+        "lint": "biome check .",
+        "test": "vitest run --coverage",
+        "test:browser": "vitest run -c vitest.browser.config.ts",
+        "test:mutation": "stryker run",
+        "test:watch": "vitest",
+        "test:workers": "vitest run -c vitest.workers.config.ts",
+        "typecheck": "tsc -p tsconfig.json"
+    },
+    "devDependencies": {
+        "@arethetypeswrong/cli": "^0.18.6",
+        "@biomejs/biome": "2.6.12",
+        "@cloudflare/vitest-plugin": "^1.13.2",
+        "@rollup/plugin-node-resolve": "^16.1.0",
+        "@stryker-mutator/core": "^10.3.0",
+        "@stryker-mutator/vitest-runner": "^10.3.0",
+        "@types/node": "^26.6.12",
+        "@vitest/browser-playwright": "^5.1.2",
+        "@vitest/coverage-v8": "^5.1.2",
+        "esbuild": "^0.28.2",
+        "fast-check": "^5.0.1",
+        "playwright": "^1.66.1",
+        "publint": "^0.3.25",
+        "rollup": "^5.2.1",
+        "secrets.js-grempe-1.2.0": "npm:secrets.js-grempe@1.2.0",
+        "secrets.js-grempe-2.1.0": "npm:secrets.js-grempe@2.1.0",
+        "typescript": "^7.1.2",
+        "vite": "^8.4.6",
+        "vitest": "^5.1.2",
+        "webpack": "^5.114.5"
     },
     "repository": {
         "type": "git",
-        "url": "https://github.com/grempe/secrets.js.git"
+        "url": "git+https://github.com/grempe/secrets.js.git"
     },
     "keywords": [
         "secret",

@@ -1,4 +1,15 @@
 .DS_Store
 node_modules
-coverage
+
+# Build output: `npm run build`
+/dist/
+
+# Test output: coverage, mutation reports, bundler checks, the Hermes bundle
+/coverage/
+/reports/
+/.stryker-tmp/
+/test/bundlers/out/
+/test/.work/
+
+# Local working files, never part of the repository or the package
 /tmp/

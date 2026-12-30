@@ -1,0 +1,20 @@
+{
+    // Type check of the whole repository: the source, the tests, the
+    // scripts and the tool configuration. Emits nothing.
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "noEmit": true,
+        // The DOM types are for the test tools' own declarations, which are
+        // checked too. The source is built without them.
+        "lib": ["es2022", "dom"],
+        "types": ["node"],
+        "resolveJsonModule": true,
+        // The tools' declaration files are not ours to fix: Cloudflare's
+        // plugin imports a module that only exists inside its runtime. The
+        // published build, tsconfig.build.json, does check every file.
+        "skipLibCheck": true
+    },
+    "include": ["src", "test", "scripts", "*.config.ts"],
+    // Checked against the packed library by scripts/check-package.ts.
+    "exclude": ["test/consumer", "test/.work"]
+}

@@ -1,0 +1,15 @@
+{
+    // The published build: src/ only, with no platform types at all, so the
+    // library cannot come to depend on Node or the DOM by accident.
+    "extends": "./tsconfig.base.json",
+    "compilerOptions": {
+        "rootDir": "./src",
+        "outDir": "./dist",
+        "declaration": true,
+        "isolatedDeclarations": true,
+        "noEmitOnError": true,
+        "removeComments": false,
+        "newLine": "lf"
+    },
+    "include": ["src"]
+}
