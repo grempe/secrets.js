@@ -150,6 +150,9 @@ function stringOf(value: unknown): string | undefined {
     return undefined
 }
 
+const NEW_FORMAT =
+    "not a share made by version 1.x or 2.x: it starts as a share of the new format does, which the main entry point of secrets.js-grempe reads"
+
 /** Reads one share. `where` holds its position in a list, if it came in one. */
 function parse(share: unknown, where?: SecretsErrorDetails): Parsed {
     const text = stringOf(share)
@@ -169,8 +172,12 @@ function parse(share: unknown, where?: SecretsErrorDetails): Parsed {
             }
         }
     }
-    // The share is left out of the message: it is secret material.
-    throw new SecretsError("ERR_SHARE_FORMAT", "not a share made by version 1.x or 2.x", where)
+    // A share of the new format starts "v3_", or "03" when it is written as
+    // hex. No old share starts either way, so the message can say where such
+    // a text belongs, as ERR_LEGACY_SHARE does in the other direction. The
+    // share itself is left out of the message: it is secret material.
+    const isNew = text !== undefined && (text.slice(0, 3) === "v3_" || text.slice(0, 2) === "03")
+    throw new SecretsError("ERR_SHARE_FORMAT", isNew ? NEW_FORMAT : "not a share made by version 1.x or 2.x", where)
 }
 
 // The most entries a list of shares may have. The largest field, of 20

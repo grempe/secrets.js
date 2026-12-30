@@ -1132,13 +1132,27 @@ describe("extractShareComponents()", () => {
         }
     })
 
-    it("knows nothing of the shares of format 3", () => {
+    it("refuses a share of format 3, and says that the main entry point reads it", () => {
         const bare = "03000157108747c720a7b714f2de8643ed072248d43a0c11968aa424e1c5471cade8ecdae1ea27908665f9"
         const labelled = `v3_set57108747_share1_${bare.slice(16)}_end`
-        expect(refusal("extractShareComponents", bare)).toEqual(notAShare())
-        expect(refusal("extractShareComponents", labelled)).toEqual(notAShare())
-        expect(refusal("combine", [bare, bare])).toEqual(notAShare(0))
-        expect(refusal("newShare", 5, [labelled])).toEqual(notAShare(0))
+        const newFormat = (index?: number) => ({
+            code: "ERR_SHARE_FORMAT",
+            message:
+                "not a share made by version 1.x or 2.x: it starts as a share of the new format does, which the main entry point of secrets.js-grempe reads",
+            ...(index === undefined ? {} : { index }),
+        })
+        expect(refusal("extractShareComponents", bare)).toEqual(newFormat())
+        expect(refusal("extractShareComponents", labelled)).toEqual(newFormat())
+        expect(refusal("combine", [bare, bare])).toEqual(newFormat(0))
+        expect(refusal("newShare", 5, ["8011c0ffee", labelled])).toEqual(newFormat(1))
+        // It goes by how the text starts, and by nothing more: "v3_", or "03".
+        expect(refusal("extractShareComponents", "v3_")).toEqual(newFormat())
+        expect(refusal("extractShareComponents", "03")).toEqual(newFormat())
+        expect(refusal("extractShareComponents", new String(labelled))).toEqual(newFormat())
+        // Anything else that is not an old share gets the message it always got.
+        for (const other of ["v3", "v3-set", "V3_set", " v3_set", "0", "3", "003", "13ab", "v", "", 3, 30, ["03"]]) {
+            expect(refusal("extractShareComponents", other), JSON.stringify(other)).toEqual(notAShare())
+        }
     })
 
     it("never puts the share in the error", () => {
