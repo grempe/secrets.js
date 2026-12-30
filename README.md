@@ -36,7 +36,7 @@ What it does not do:
 - **Holders of two or more shares who change them together** can, when the threshold is 3 or more, have `newShare` make a share that fails later. Give `newShare` every share you have, and test a new share together with shares that were not used to make it.
 - **Some things are in the open.** Every share shows which set it belongs to and its own number. `split` numbers its shares from 1, so share 5 of a split shows that at least 5 were made. The length of a share shows the length of the secret, up to the next multiple of `padTo`.
 - **The random generator of the platform is not judged.** The library refuses one that gives only zeros, and cannot tell a weak one from a strong one.
-- **JavaScript gives no guarantee about timing or about erased memory.** `combine` and `newShare` do the same arithmetic whatever the shares hold, and the main entry point wipes its own copies of the secret. The shares themselves are strings, which cannot be wiped.
+- **JavaScript gives no guarantee about timing or about erased memory.** Up to the decision to accept or refuse the shares, `combine` and `newShare` do the same work whatever the shares hold, and the main entry point wipes its own copies of the secret. The shares themselves are strings, which cannot be wiped.
 - **It is not for large data.** A secret is at most 65,520 bytes. To share something bigger, encrypt it and split the key.
 
 [Section 7 of the specification](docs/specification.md#7-what-is-and-is-not-protected) has the full list, with the numbers. Read it before relying on 3.0.
@@ -92,7 +92,7 @@ Each share is a line of text, of 130 characters here. Give each to a different p
 
 ## The functions
 
-The main entry point, `secrets.js-grempe`, has nine functions, and the class `SecretsError` that every error it throws is an instance of. Old shares, made by 1.x or 2.x, have [an entry point of their own](#old-shares-the-legacy-entry-point).
+The main entry point, `secrets.js-grempe`, has nine functions, and the class `SecretsError` of the errors it throws. An error that is not the library's own passes through as it is: [Errors](#errors) names the three kinds. Old shares, made by 1.x or 2.x, have [an entry point of their own](#old-shares-the-legacy-entry-point).
 
 What holds for all nine:
 
@@ -108,7 +108,7 @@ Splits a secret into shares. Returns an array of strings: the shares, in the ord
 
 | Argument or option | | |
 |---|---|---|
-| `secret` | required | A `Uint8Array` of 1 to 65,520 bytes |
+| `secret` | required | A `Uint8Array` of 1 to 65,520 bytes. With a `padTo` that does not divide 65,536 the longest is shorter: see below |
 | `shares` | required | How many shares to make: a whole number from `threshold` to 255 |
 | `threshold` | required | How many shares are needed to get the secret back: a whole number from 2 to 255 |
 | `padTo` | default 16 | Hides the length of the secret up to the next multiple of this many bytes: a whole number from 1 to 1024. With 1 the length is not hidden |
@@ -342,7 +342,7 @@ console.log(combine([third, rebuilt]).every((byte, at) => byte === key[at]))
 
 ## Errors
 
-Every error the library throws is a `SecretsError`. It is an `Error`, its `name` is `SecretsError`, and its `code` is one of these:
+Every error of the library's own is a `SecretsError`. It is an `Error`, its `name` is `SecretsError`, and its `code` is one of these:
 
 | Code | Meaning |
 |---|---|
@@ -428,7 +428,7 @@ Measured with `npm run benchmark` on an Apple M3 Max with Node.js 26.13. "Combin
 | 65,520 bytes | 255 of 255 | 4.6 s | 2.5 s |
 
 - The slow rows need a very large secret and very many shares together. To share something big, encrypt it and split the key.
-- A `combine` that is refused because the shares do not make a valid secret has done the same work as one that succeeds.
+- A `combine` that is refused because the shares do not make a valid secret has done the same work as one that succeeds, up to the decision. A `newShare` that is accepted then makes the check of the new share and writes it, which one that is refused does not.
 - A service that combines shares from people it does not trust should set its own limits on the number and the length of the shares, and should not call `combine` where a slow call does harm.
 
 ## Old shares: the legacy entry point
