@@ -7,8 +7,10 @@
 // 2. publint finds nothing wrong with its package.json.
 // 3. Are The Types Wrong finds that every entry point resolves, for types
 //    and for code, as an ES module.
-// 4. An application can type check against it and run it under Node.
-// 5. The single-file builds export what the entry points export.
+// 4. An application can type check against it and run it under Node, and
+//    gets from it what it gets from the source.
+// 5. The single-file builds give the same, with one difference that is
+//    known: see below.
 import { readdirSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { packAndInstall } from "./consumer.ts"
@@ -38,21 +40,26 @@ console.log(`Package contents are as expected: ${packed.files.length} files`)
 run(bin("publint"), ["run", packed.tarball, "--strict"])
 run(bin("attw"), [packed.tarball, "--profile", "esm-only"])
 
-// 4.
+// 4. What the application prints is one line of JSON: the names each entry
+// point exports and the results of using them (test/consumer/report.js).
+// The same report is made here from the source in the working tree.
+type Report = (main: object, legacy: object) => string
+const { report } = (await import(pathToFileURL(`${packed.consumer}report.js`).href)) as { report: Report }
+const fromSource = report(await import("../src/index.ts"), await import("../src/legacy.ts"))
+
 run(bin("tsc"), ["-p", `${packed.consumer}tsconfig.json`])
 const unbundled = run(process.execPath, ["app.js"], { cwd: packed.consumer, capture: true })
-const app = JSON.parse(unbundled) as { main: string[]; legacy: string[] }
-const source = {
-    main: Object.keys(await import("../src/index.ts")).sort(),
-    legacy: Object.keys(await import("../src/legacy.ts")).sort(),
-}
-same("The packed entry points do not export what the source does.", { main: app.main, legacy: app.legacy }, source)
-console.log("An application type checks against the package and runs it")
+same("The packed library does not do what the source does.", unbundled.trim(), fromSource)
+console.log("An application type checks against the package, runs it, and gets what the source gives")
 
-// 5.
-const single = {
-    main: Object.keys(await import(pathToFileURL(`${packed.installed}dist/secrets.min.js`).href)).sort(),
-    legacy: Object.keys(await import(pathToFileURL(`${packed.installed}dist/legacy.min.js`).href)).sort(),
-}
-same("The single-file builds do not export what the source does.", single, source)
-console.log("The single-file builds export the same names")
+// 5. With one difference that is known. Each single-file build holds its
+// own copy of everything, the SecretsError class too, and legacy.min.js does
+// not export its copy. So an error that legacy.min.js throws is not an
+// instance of the class that secrets.min.js exports. It still has the name
+// "SecretsError" and its code.
+const together = '"sameClass":{"main":true,"legacy":true}'
+const apart = '"sameClass":{"main":true,"legacy":false}'
+if (!fromSource.includes(together)) throw new Error(`The report from the source does not hold ${together}`)
+const singleFile = run(process.execPath, ["single-file.js"], { cwd: packed.consumer, capture: true })
+same("The single-file builds do not do what the source does.", singleFile.trim(), fromSource.replace(together, apart))
+console.log("The single-file builds give the same, but for the class of an error from legacy.min.js")
