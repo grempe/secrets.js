@@ -59,7 +59,7 @@ export function sha256(message: Uint8Array): Uint8Array {
     blocks.setUint32(size - 8, Math.floor(length / 0x20000000))
     blocks.setUint32(size - 4, length << 3)
 
-    const state = START.slice()
+    const state = new Int32Array(START)
     const w = new Int32Array(64)
     for (let at = 0; at !== size; at += 64) {
         for (let i = 0; i !== 16; i++) w[i] = blocks.getInt32(at + 4 * i)

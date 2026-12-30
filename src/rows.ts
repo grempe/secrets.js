@@ -31,6 +31,22 @@ export function toRow(bytes: Uint8Array): Row {
     return new Int32Array(padded.buffer)
 }
 
+/** A row of `length` zero bytes. */
+export function zeroRow(length: number): Row {
+    return new Int32Array(Math.ceil(length / 4))
+}
+
+/**
+ * Zero when every byte of the row is zero, and another number when one is
+ * not. Every word is looked at.
+ */
+export function anyBit(row: Row): number {
+    let bits = 0
+    const words = row.length
+    for (let w = 0; w !== words; w++) bits |= row[w] as number
+    return bits
+}
+
 /**
  * The first `length` bytes of a row. This is a view of the row's own memory,
  * not a copy: it changes when the row does, and wiping either wipes both.

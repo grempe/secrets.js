@@ -1,6 +1,6 @@
-// The conformance vectors of specification section 5, and what M1 checks of
-// them: that both files load on the platform and hold the cases the
-// specification counts. Running the cases is milestone M3.
+// The conformance vectors of specification section 5, and a check that both
+// files load on the platform and hold the cases the specification counts.
+// The cases are run by test/conformance/cases.ts.
 //
 // This module is shared by the Vitest suite (test/conformance.test.ts) and
 // by the plain script for runtimes that have no test framework

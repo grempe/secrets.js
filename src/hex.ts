@@ -46,3 +46,50 @@ export function hexCode(value: number): number {
     // above 9, where 9 − value is negative.
     return value + 48 + (39 & ((9 - value) >> 31))
 }
+
+// How many bytes are turned into text at a time: twice as many character
+// codes are handed to String.fromCharCode() in one call, and engines limit
+// how many arguments a call may have.
+const AT_A_TIME = 2048
+
+/**
+ * The hex text of the bytes from position `from` up to, not including,
+ * `to`: two digits a byte, in lower case.
+ */
+export function toHex(bytes: Uint8Array, from: number, to: number): string {
+    let text = ""
+    let at = from
+    while (at !== to) {
+        const end = Math.min(at + AT_A_TIME, to)
+        const codes = new Uint8Array(2 * (end - at))
+        for (let i = at; i !== end; i++) {
+            const byte = bytes[i] as number
+            codes[2 * (i - at)] = hexCode(byte >> 4)
+            codes[2 * (i - at) + 1] = hexCode(byte & 15)
+        }
+        // apply() reads the codes by index. Spreading them would ask the
+        // array for an iterator.
+        text += String.fromCharCode.apply(null, codes as unknown as number[])
+        at = end
+    }
+    return text
+}
+
+/**
+ * Reads `count` bytes from hex text, two digits a byte from position `from`
+ * of the text, into `out` from position `at`.
+ *
+ * Returns a negative number if any of the characters was not a hex digit,
+ * and what is in `out` is then of no use. Every character is looked at
+ * first: the answer does not come sooner for a bad digit near the start.
+ */
+export function fromHex(out: Uint8Array, at: number, text: string, from: number, count: number): number {
+    let all = 0
+    for (let i = 0; i !== count; i++) {
+        const high = hexValue(text.charCodeAt(from + 2 * i))
+        const low = hexValue(text.charCodeAt(from + 2 * i + 1))
+        all |= high | low
+        out[at + i] = (high << 4) | low
+    }
+    return all
+}

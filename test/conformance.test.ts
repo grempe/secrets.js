@@ -1,9 +1,79 @@
 import { describe, expect, it } from "vitest"
-import { EXPECTED_TOTAL, FILES, LISTS, summarize, type VectorFile } from "./conformance/vectors.ts"
+import { SecretsError, type SecretsErrorCode, type SecretsErrorDetails } from "../src/index.ts"
+import { refused, runList, runVectors } from "./conformance/cases.ts"
+import { EXPECTED, EXPECTED_TOTAL, FILES, LISTS, summarize, type VectorFile } from "./conformance/vectors.ts"
+
+// Every case of specification section 5, run against the main entry point
+// on this platform.
+describe("the main entry point", () => {
+    for (const [position, file] of FILES.entries()) {
+        it.each(LISTS)(`does what every case of ${file.name} says: %s`, (list) => {
+            expect(runList(file, list)).toBe(EXPECTED[list][position])
+        })
+    }
+
+    it("was run on 372 cases", () => {
+        expect(runVectors().total).toBe(372)
+    })
+})
+
+// The check of a refusal must itself fail when the library does not do what
+// a vector says.
+describe("the check of a case that must be refused", () => {
+    const throwing = (code: SecretsErrorCode, details?: SecretsErrorDetails) => () => {
+        throw new SecretsError(code, "m", details)
+    }
+
+    it("passes for the code and the details the vector gives", () => {
+        refused("here", { error: "ERR_ARGUMENT" }, throwing("ERR_ARGUMENT"))
+        refused("here", { error: "ERR_SHARE_FORMAT", index: 0 }, throwing("ERR_SHARE_FORMAT", { index: 0 }))
+        refused(
+            "here",
+            { error: "ERR_TOO_FEW_SHARES", needed: 3, given: 2 },
+            throwing("ERR_TOO_FEW_SHARES", { needed: 3, given: 2 }),
+        )
+    })
+
+    it.each([
+        ["nothing is thrown", {}, () => 1, "here: nothing was thrown, and ERR_ARGUMENT was expected"],
+        [
+            "something else is thrown",
+            {},
+            () => {
+                throw new TypeError("no")
+            },
+            "here: what was thrown is not a SecretsError: TypeError: no",
+        ],
+        [
+            "the code is another",
+            {},
+            throwing("ERR_SHARE_FORMAT"),
+            "here: ERR_SHARE_FORMAT was thrown, and ERR_ARGUMENT",
+        ],
+        ["index is missing", { index: 1 }, throwing("ERR_ARGUMENT"), "here: the error has no index"],
+        ["index is another", { index: 1 }, throwing("ERR_ARGUMENT", { index: 2 }), "here: the error's index is 2"],
+        [
+            "index should not be there",
+            {},
+            throwing("ERR_ARGUMENT", { index: 0 }),
+            "here: the error has index, and should",
+        ],
+        ["needed is missing", { needed: 3 }, throwing("ERR_ARGUMENT"), "here: the error has no needed"],
+        ["needed should not be there", {}, throwing("ERR_ARGUMENT", { needed: 3 }), "here: the error has needed, and"],
+        ["given is another", { given: 1 }, throwing("ERR_ARGUMENT", { given: 2 }), "here: the error's given is 2"],
+        [
+            "given should not be there",
+            {},
+            throwing("ERR_ARGUMENT", { given: 1 }),
+            "here: the error has given, and should",
+        ],
+    ])("fails when %s", (_, details, fn, message) => {
+        expect(() => refused("here", { error: "ERR_ARGUMENT", ...details }, fn)).toThrow(message)
+    })
+})
 
 // The conformance vectors load on this platform and are the ones the
-// specification describes (section 5). The cases themselves are run from
-// milestone M3 on.
+// specification describes (section 5).
 describe("conformance vectors", () => {
     it("hold the 372 cases of the specification", () => {
         const summary = summarize()
