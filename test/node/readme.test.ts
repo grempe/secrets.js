@@ -39,7 +39,7 @@ import { v210 } from "./legacy-reference.ts"
 // `shapeProblems` lists them. So a way of writing code that is not checked
 // fails, and is not passed over.
 
-const DOCUMENTS = ["README.md"]
+const DOCUMENTS = ["README.md", "docs/migrating-from-2.x.md"]
 
 const ROOT = new URL("../../", import.meta.url)
 const WORK = new URL("test/.work/readme/", ROOT)
@@ -324,8 +324,8 @@ describe.each(DOCUMENTS)("%s", (path) => {
 })
 
 describe("the documents", () => {
-    it("is the one that is checked, and shows commands and samples", async () => {
-        expect(DOCUMENTS).toEqual(["README.md"])
+    it("are the two that are checked, and the README shows commands and samples", async () => {
+        expect(DOCUMENTS).toEqual(["README.md", "docs/migrating-from-2.x.md"])
         const readme = await readFile(new URL("README.md", ROOT), "utf8")
         expect(commandsIn(readme).length).toBeGreaterThan(0)
         expect(fencedBlocks(readme).filter((block) => block.lang === "ts").length).toBeGreaterThan(0)
