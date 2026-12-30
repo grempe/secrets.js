@@ -126,16 +126,22 @@ describe.each([
     ["the main entry point", MAIN],
     ["the legacy entry point", LEGACY],
 ])("%s", (_entry, calls) => {
-    const expected = calls.map(([, call]) => told(outcomeOf(call)))
-
     it("gives a result, or a SecretsError where the call is one that is refused", () => {
+        const outcomes = calls.map(([, call]) => told(outcomeOf(call)))
         const refused = calls.map(([name]) => /refused|too few|a hole/.test(name))
-        expect(expected.map((outcome) => (outcome as { threw?: boolean }).threw === true)).toEqual(refused)
-        expect(expected.map((outcome) => "returned" in (outcome as object))).toEqual(refused.map((is) => !is))
+        expect(outcomes.map((outcome) => (outcome as { threw?: boolean }).threw === true)).toEqual(refused)
+        expect(outcomes.map((outcome) => "returned" in (outcome as object))).toEqual(refused.map((is) => !is))
     })
 
     describe.each(ENTRY_PLACES)("with the indices 0 to 4 of %s planted", (_place, target) => {
         it.each(ENTRY_PLANTS)("does what it does without, and runs nothing that was planted: %s", (_plant, plant) => {
+            // Each call is made without the plant first, in this same test.
+            // That gives what to compare with. It also matters to the
+            // mutation tests: their instrumented code counts each visit in
+            // an object of the test's, under the number of a mutant, and
+            // the first count of a number would itself go to what is
+            // planted at that number on Object.prototype.
+            const expected = calls.map(([, call]) => told(outcomeOf(call)))
             const touched: Touched = { given: 0, asked: 0 }
             const outcomes = calls.map(([, call]) =>
                 withEntries(
