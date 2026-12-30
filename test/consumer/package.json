@@ -1,0 +1,7 @@
+{
+    "name": "consumer",
+    "version": "0.0.0",
+    "private": true,
+    "description": "A stand-in for an application that depends on secrets.js-grempe. The checks copy this directory, unpack the packed library into its node_modules, and then type check, run and bundle it.",
+    "type": "module"
+}

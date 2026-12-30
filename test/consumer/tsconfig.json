@@ -1,0 +1,17 @@
+{
+    // What an application might use: strict, and nothing special that the
+    // library's own declaration files could be relying on.
+    "compilerOptions": {
+        "target": "es2022",
+        "lib": ["es2022"],
+        "module": "nodenext",
+        "moduleResolution": "nodenext",
+        "types": [],
+        "strict": true,
+        "exactOptionalPropertyTypes": true,
+        "verbatimModuleSyntax": true,
+        "skipLibCheck": false,
+        "noEmit": true
+    },
+    "files": ["types.ts"]
+}
