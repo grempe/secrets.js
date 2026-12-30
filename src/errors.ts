@@ -1,5 +1,8 @@
 /**
  * The codes a {@link SecretsError} can carry. Specification section 6.2.
+ *
+ * `ERR_NO_RANDOM`: `crypto.getRandomValues()` is missing, or returned only
+ * zeros.
  */
 export type SecretsErrorCode =
     | "ERR_ARGUMENT"
