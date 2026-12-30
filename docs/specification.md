@@ -4,7 +4,9 @@ Draft 4, 2026-12-29. Milestone M0 of `2026-12-29-v3-plan.md`. **Approved by the 
 
 This document fixes four things: the new share format, the API, what the library does and does not protect against, and the tools the project is built and tested with. Sections 2 to 5 are the format and are written so that someone could implement it in another language from this text alone. Words like "must" in those sections are requirements.
 
-A throwaway prototype of this draft is in `tmp/v3/proto-d4/`, with the test vectors it produced (`vectors.json` and `vectors-large.json`). The prototype is there to prove the format works. It is not the start of the library.
+A throwaway prototype of this draft produced the test vectors (`vectors.json` and `vectors-large.json`, in `test/fixtures`). The prototype was there to prove the format works. It is not the start of the library.
+
+Paths in this document that begin with `tmp/` are the maintainer's working files from the design stage: the prototype, the benchmarks and the reviewers' scripts. They are not in the repository.
 
 ## What changed since draft 3
 
@@ -308,7 +310,7 @@ This takes about `k²/2` multiplications for each payload byte. It accepts exact
 
 ## 5. Test vectors
 
-`vectors.json` and `vectors-large.json` in `tmp/v3/proto-d4/` hold 367 cases. They will ship in the repository as the conformance suite.
+`vectors.json` and `vectors-large.json` in `test/fixtures` hold 367 cases. They are the conformance suite.
 
 | List | Cases | What each has |
 |---|---|---|
@@ -568,12 +570,13 @@ Everything below is current as of December 2026. Nothing from the present tool c
 | Tests | Vitest 5 | One suite, run in Node 22, 24 and 26, in Chromium, Firefox and WebKit through Vitest's browser mode with Playwright, and inside the Cloudflare Workers runtime through its Vitest pool |
 | Conformance | `vectors.json` and `vectors-large.json` | Every vector in section 5, run by the main suite and by the plain script below |
 | Property tests | fast-check 5 | For example: any `t` of `n` shares recover the secret; any changed share throws |
+| Documentation samples | Vitest | Every TypeScript sample in the README is type checked and run, every JavaScript sample is run, and what a sample prints must match its `// => ` comments. Every command the README shows must be one the test knows, and the script or file it needs must exist; the commands themselves are run by CI. Code written in a way the test does not check (another kind of fence, an indented block, HTML) fails |
 | Differential tests | Vitest, with 2.1.0 and 1.2.0 installed under alias names | `legacy` against the published packages, every `bits` setting |
 | Coverage | V8 coverage through Vitest | **100% of lines, branches, functions and statements in `src/`, enforced in CI, with no exclusions** (section 1.1) |
 | Mutation tests | Stryker 10 | Changes the code and checks that a test fails. Run weekly and before each release. It measures whether the tests would notice a bug, which coverage does not |
 | Instrumented tests | Vitest | Count multiplications, hash calls and compared bytes to show that combining does the same work whatever the shares contain (sections 4.3 and 5) |
 | Timing tests | A script, run before each release on each engine | Time combining against the hidden threshold and against the outcome, interleaved and repeated. A difference of more than a few percent means the same-work rule has been broken. Not part of ordinary CI, where shared machines are too noisy |
-| Other runtimes | A plain script with no test framework | Runs the test vectors and a round trip under Deno, Bun and the Hermes engine that React Native uses |
+| Other runtimes | A plain script with no test framework | Runs the test vectors and a round trip under Deno, Bun and the Hermes engine that React Native uses. Deno and Bun run in CI. Hermes runs on a developer's machine after `npm run build:hermes`, because there is no prebuilt Hermes to install |
 | Lint and format | Biome 2 | One tool for both |
 | Package checks | publint and Are The Types Wrong | Catch "types pass, import fails" before publishing |
 | Bundler checks | webpack, Vite, esbuild and Rollup | Build a small app with each, then run it |
@@ -661,3 +664,9 @@ Other checks by the prototype's own tests (`tmp/v3/proto-d4/check.mjs`, all pass
 
 - 3,000 random round trips across both text forms; every one-character change and deletion of a share in both forms is refused; of all 65,536 UTF-16 code units exactly the 43 listed are ignored.
 - Ten builds of 1.x and 2.x accept none of 4,800 calls with new shares, and 3,600 old shares are all reported as legacy.
+
+**After approval, 2026-12-29.** Editorial changes only, with none to the format, the API or the vectors:
+
+- Section 9 gained the "Documentation samples" row, at the maintainer's request: every code sample in the README must be tested.
+- Section 9, "Other runtimes": the check on Hermes runs on a developer's machine and not in CI.
+- The test vectors are now in `test/fixtures`, and the text says so. A note near the top says what the `tmp/` paths are.
