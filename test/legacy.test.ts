@@ -709,6 +709,13 @@ describe("combine() and newShare()", () => {
         expect(refusal("combine", ["8010abcd", "801abcd"])).toEqual(lengths)
         expect(refusal("combine", ["8010abcd", "802beef1", "801abcd"])).toEqual(lengths)
         expect(refusal("newShare", 3, ["8010abcd", "802beef1", "801abcd"])).toEqual(lengths)
+
+        // Shares are read in order, and each is judged as it is read: the first fault in the list is the one reported.
+        expect(refusal("combine", [five[0], ten[0], "junk"])).toEqual(bits)
+        expect(refusal("combine", [five[0], changed, "junk"])).toEqual(twice)
+        expect(refusal("combine", [five[0], "junk", ten[0]])).toEqual(notAShare(1))
+        // The lengths are compared when all have been read.
+        expect(refusal("combine", [five[0], five[1].slice(0, -2), "junk"])).toEqual(notAShare(2))
     })
 
     it("where bits is not a multiple of 4, takes zeros in front of a share and nothing else", () => {
@@ -761,6 +768,52 @@ describe("combine() and newShare()", () => {
         expect(combine(["K000018000000000", "K000028000000000"])).toBe("0000000000")
     })
 
+    it("reads the list by its length and its entries, each of them once, and not through its iterator", () => {
+        const good = five.slice(0, 3)
+        // An array whose own iterator gives other shares, and one whose iterator never ends.
+        const other = [...good]
+        Object.defineProperty(other, Symbol.iterator, {
+            value: function* () {
+                yield ten[0]
+                yield ten[1]
+            },
+        })
+        expect(combine(other)).toBe(secret)
+        expect(newShare(4, other)).toBe(five[3])
+        const endless = [...good]
+        Object.defineProperty(endless, Symbol.iterator, {
+            value: function* () {
+                for (;;) yield five[0]
+            },
+        })
+        expect(combine(endless)).toBe(secret)
+        expect(newShare(5, endless)).toBe(five[4])
+
+        const reads: string[] = []
+        const watched = new Proxy([...good], {
+            get(target, key, receiver) {
+                if (typeof key === "string") reads.push(key)
+                return Reflect.get(target, key, receiver) as unknown
+            },
+        })
+        expect(combine(watched)).toBe(secret)
+        expect(reads).toEqual(["length", "0", "1", "2"])
+        reads.length = 0
+        expect(newShare(4, watched)).toBe(five[3])
+        expect(reads).toEqual(["length", "0", "1", "2"])
+        // A list that is empty when its length is read is empty, whatever it holds.
+        reads.length = 0
+        const empty = new Proxy([...good], {
+            get(target, key, receiver) {
+                if (typeof key === "string") reads.push(key)
+                return key === "length" ? 0 : (Reflect.get(target, key, receiver) as unknown)
+            },
+        })
+        expect(combine(empty)).toBe("")
+        expect(refusal("newShare", 4, empty)).toEqual(argument("shares must hold at least one share"))
+        expect(reads).toEqual(["length", "length"])
+    })
+
     it("does not change the list it is given", () => {
         const given = [five[4], five[0], five[2], five[0]]
         const copy = [...given]
@@ -809,7 +862,7 @@ describe("combine() and newShare()", () => {
             expect(refusal("newShare", null, "not a list")).toEqual(id)
         })
 
-        it("refuses an id outside the field, after it has read the shares", () => {
+        it("refuses an id outside the field, which the first share gives, before it reads the others", () => {
             const good = five.slice(0, 3)
             const eight = argument("id must be from 1 to 255 for shares made at 8 bits")
             expect(refusal("newShare", 0, good)).toEqual(eight)
@@ -826,8 +879,10 @@ describe("combine() and newShare()", () => {
                 argument("id must be from 1 to 1023 for shares made at 10 bits"),
             )
             expect(newShare(1023, ten).slice(0, 4)).toBe("A3ff")
-            expect(refusal("newShare", 0, [five[0], "junk"])).toEqual(notAShare(1))
-            // Whether the shares belong together is looked at last.
+            expect(refusal("newShare", 0, ["junk", five[0]])).toEqual(notAShare(0))
+            expect(refusal("newShare", 0, [five[0], "junk"])).toEqual(eight)
+            expect(refusal("newShare", 1, [five[0], "junk"])).toEqual(notAShare(1))
+            // Whether the shares belong together is looked at as they are read.
             expect(refusal("newShare", 0, [five[0], ten[0]])).toEqual(eight)
             expect(refusal("newShare", 1, [five[0], ten[0]]).code).toBe("ERR_SHARE_MISMATCH")
         })
@@ -836,6 +891,87 @@ describe("combine() and newShare()", () => {
             expect(refusal("newShare", 5, [])).toEqual(argument("shares must hold at least one share"))
             expect(refusal("newShare", 0, [])).toEqual(argument("shares must hold at least one share"))
         })
+    })
+})
+
+// A program can change the objects of the language itself. Where the library
+// would then give a wrong result with no error, it does not depend on them:
+// it does not use the iterator of an array, of a typed array or of a plain
+// object, which a value planted on a prototype can replace.
+describe("with iterators planted on the prototypes of the language", () => {
+    const recorded = VECTORS.share.find((entry) => entry.name === "defaults: 8 bits, padded to 128 bits")
+    const five = recorded?.shares as [string, string, string, string, string]
+    const secret = "000102030405060708090a0b0c0d0e0f"
+    // 3 of 5 for a secret that pads to 32 field elements: two coefficients for each.
+    const coefficients = Uint8Array.from({ length: 64 }, (_, i) => 7 * i + 1)
+    const made = (): string[] => withCoefficientBytes(coefficients, () => share(secret, 5, 3))
+
+    const codeOf = (fn: () => unknown): string => {
+        try {
+            fn()
+        } catch (error) {
+            return error instanceof SecretsError ? error.code : String(error)
+        }
+        return "nothing was thrown"
+    }
+
+    /** What the entry point returns for calls that are right, and the code it refuses others with. */
+    const results = (): unknown[] => [
+        made(),
+        codeOf(() => share("xyz", 3, 2)),
+        codeOf(() => combine([five[0], "801zz"])),
+        codeOf(() => combine([five[0], five[1].slice(0, -2)])),
+        codeOf(() => combine([five[0], `${five[0].slice(0, -1)}${five[0].endsWith("0") ? "1" : "0"}`])),
+        codeOf(() => extractShareComponents("80")),
+        combine([five[4], five[0], five[2]]),
+        combine([five[1], five[1], five[3], five[0]]),
+        newShare(5, [five[0], five[1], five[2]]),
+        extractShareComponents(five[0]),
+        str2hex("héllo"),
+        hex2str("0068006900e9"),
+    ]
+
+    function planted<T>(target: object, value: unknown, fn: () => T): T {
+        const before = Object.getOwnPropertyDescriptor(target, Symbol.iterator)
+        Object.defineProperty(target, Symbol.iterator, { value, configurable: true, writable: true })
+        try {
+            return fn()
+        } finally {
+            if (before === undefined) delete (target as { [Symbol.iterator]?: unknown })[Symbol.iterator]
+            else Object.defineProperty(target, Symbol.iterator, before)
+        }
+    }
+    const nothing = function* (): Generator<never> {}
+    const one = function* (): Generator<number> {
+        yield 1
+    }
+    const typedArrayPrototype = Object.getPrototypeOf(Int8Array.prototype) as object
+
+    // Nothing but the library runs while an iterator is replaced: the test
+    // framework needs them too.
+    it.each([
+        ["Object.prototype, where there is none: one that gives nothing", Object.prototype, nothing],
+        ["Object.prototype: one that gives one value", Object.prototype, one],
+        ["Array.prototype: one that gives nothing", Array.prototype, nothing],
+        ["Array.prototype: one that gives one value", Array.prototype, one],
+        ["the prototype of the typed arrays: one that gives nothing", typedArrayPrototype, nothing],
+        ["the prototype of the typed arrays: one that gives one value", typedArrayPrototype, one],
+    ])("gives the same results with an iterator planted on %s", (_, target, iterator) => {
+        const expected = results()
+        expect(expected.slice(0, 9)).toEqual([
+            expect.any(Array),
+            "ERR_ARGUMENT",
+            "ERR_SHARE_FORMAT",
+            "ERR_SHARE_MISMATCH",
+            "ERR_SHARE_MISMATCH",
+            "ERR_SHARE_FORMAT",
+            secret,
+            secret,
+            five[4],
+        ])
+        expect(expected[0]).toHaveLength(5)
+        const found = planted(target, iterator, results)
+        expect(found).toEqual(expected)
     })
 })
 

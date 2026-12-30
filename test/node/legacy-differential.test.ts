@@ -772,6 +772,19 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
             expect(compare(published, "combine", [["3100a", "32abc", "310a"]])).toBeUndefined()
             expect(compare(published, "newShare", [3, ["3100a", "320bc", "310a"]])).toBeTypeOf("string")
         })
+
+        it("reads an array by its entries, whatever its own iterator gives", () => {
+            const shares = ["8011c0ffee", "8022c0ffee"]
+            const other = [...shares]
+            Object.defineProperty(other, Symbol.iterator, {
+                value: function* () {
+                    yield "8011badbad"
+                    yield "8022badbad"
+                },
+            })
+            expect(compare(published, "combine", [other])).toBe(call("combine", [shares]))
+            expect(compare(published, "newShare", [3, other])).toBe(call("newShare", [3, shares]))
+        })
     })
 
     describe("where legacy differs from it on purpose", () => {

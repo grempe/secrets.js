@@ -77,7 +77,7 @@ function digitsOf(text: string): Int8Array {
 /** Whether every character was a hex digit. Looks at all of them. */
 function allHex(digits: Int8Array): boolean {
     let all = 0
-    for (const digit of digits) all |= digit
+    for (let i = 0; i !== digits.length; i++) all |= digits[i] as number
     return all >= 0
 }
 
@@ -170,10 +170,12 @@ function parse(share: unknown, where?: SecretsErrorDetails): Parsed {
     throw new SecretsError("ERR_SHARE_FORMAT", "not a share made by version 1.x or 2.x", where)
 }
 
-function parseAll(shares: unknown): Parsed[] {
+// A list of shares is read as specification section 6.1 has the main entry
+// read one: its length once, and its entries by index, each of them once.
+// The array's iterator is not used. A hole in the list is a missing share.
+function listOf(shares: unknown): readonly unknown[] {
     if (!Array.isArray(shares)) refuse("shares must be an array")
-    // Array.from() visits a hole in the list as a missing share. map() would skip it.
-    return Array.from(shares, (share: unknown, index) => parse(share, { index }))
+    return shares
 }
 
 function mismatch(message: string): never {
@@ -185,33 +187,42 @@ function mismatch(message: string): never {
  * value there of the polynomial that is 1 at this share's id and 0 at every
  * other one's. It is built from ids alone, which are public.
  */
-function weights(ids: readonly number[], at: number, f: Field): number[] {
-    return ids.map((id, i) => {
-        let [over, under] = [1, 1]
-        for (const [j, other] of ids.entries()) {
+function weights(ids: readonly number[], at: number, f: Field): Int32Array {
+    const count = ids.length
+    const result = new Int32Array(count)
+    for (let i = 0; i !== count; i++) {
+        let over = 1
+        let under = 1
+        for (let j = 0; j !== count; j++) {
             if (j !== i) {
-                over = multiply(over, at ^ other, f)
-                under = multiply(under, id ^ other, f)
+                over = multiply(over, at ^ (ids[j] as number), f)
+                under = multiply(under, (ids[i] as number) ^ (ids[j] as number), f)
             }
         }
-        return multiply(over, invert(under, f), f)
-    })
+        result[i] = multiply(over, invert(under, f), f)
+    }
+    return result
 }
 
 /**
  * The value at `at` of the polynomial through the shares, for each field
  * element of their data: the secret's number at 0, another share's data at
- * its id. `first` is the first of the shares, and gives the field.
+ * its id. `first` is the first share of the list, already read, and gives
+ * the field. The others are read here, one at a time, and a share that
+ * repeats one already seen is not kept.
  */
-function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int32Array {
+function interpolate(list: readonly unknown[], count: number, first: Parsed, at: number): Int32Array {
     const f = field(first.bits)
     const ids: number[] = []
     const rows: Int8Array[] = []
     // For each id, its data without the zeros at the front, in lower case.
     const seen = new Map<number, string>()
-    let [shortest, longest, mostSignificant, widest] = [Number.POSITIVE_INFINITY, 0, 0, 0]
+    let shortest = Number.POSITIVE_INFINITY
+    let longest = 0
+    let mostSignificant = 0
+    let widest = 0
 
-    for (const share of shares) {
+    const add = (share: Parsed): void => {
         if (share.bits !== first.bits) mismatch("the shares were made with different bits settings")
         const size = significant(share.digits)
         const written = textOf(share.digits.subarray(0, size))
@@ -230,6 +241,8 @@ function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int3
             mismatch("two shares have the same id and different data")
         }
     }
+    add(first)
+    for (let i = 1; i !== count; i++) add(parse(list[i], { index: i }))
 
     // Shares of one secret hold the same number of digits. Where bits is not
     // a multiple of 4, newShare() can put zeros at the front of a share, so
@@ -240,13 +253,14 @@ function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int3
     }
 
     // A repeated share adds nothing, so it does not make the result longer.
-    const count = Math.ceil((4 * widest) / f.bits)
-    const result = new Int32Array(count)
-    for (const [i, weight] of weights(ids, at, f).entries()) {
+    const places = Math.ceil((4 * widest) / f.bits)
+    const result = new Int32Array(places)
+    const weight = weights(ids, at, f)
+    for (let i = 0; i !== rows.length; i++) {
         const digits = rows[i] as Int8Array
-        const parts = regroup(digits, 4, 4 * digits.length, f.bits, count)
-        for (let p = 0; p !== count; p++) {
-            result[p] = (result[p] as number) ^ multiply(parts[p] as number, weight, f)
+        const parts = regroup(digits, 4, 4 * digits.length, f.bits, places)
+        for (let p = 0; p !== places; p++) {
+            result[p] = (result[p] as number) ^ multiply(parts[p] as number, weight[i] as number, f)
         }
     }
     return result
@@ -326,7 +340,8 @@ export function share(
     const bytesEach = Math.ceil(f.bits / 8)
     const unused = 8 * bytesEach - 4 * Math.ceil(f.bits / 4)
 
-    const values = Array.from({ length: numShares }, () => new Int32Array(count))
+    const values: Int32Array[] = []
+    for (let s = 0; s !== numShares; s++) values.push(new Int32Array(count))
     const coefficients = new Int32Array(threshold)
     // How many zero bits the coefficients of this call have held in a row.
     // 2.x since 2.0.1 refuses the source at 128, and so does this. Zero is a
@@ -352,13 +367,15 @@ export function share(
         }
         // The polynomial's value at each share's id, by Horner's method. The
         // id is public; the coefficients and the value are not.
-        for (const [s, row] of values.entries()) {
+        for (let s = 0; s !== numShares; s++) {
             let y = 0
             for (let c = threshold; c !== 0; c--) y = multiply(y, s + 1, f) ^ (coefficients[c - 1] as number)
-            row[p] = y
+            ;(values[s] as Int32Array)[p] = y
         }
     }
-    return values.map((row, s) => shareText(f, s + 1, row))
+    const shares: string[] = []
+    for (let s = 0; s !== numShares; s++) shares.push(shareText(f, s + 1, values[s] as Int32Array))
+    return shares
 }
 
 /**
@@ -377,11 +394,12 @@ export function share(
  *   `bits`, different lengths, or one id with two different data.
  */
 export function combine(shares: readonly string[]): string {
-    const parsed = parseAll(shares)
-    const first = parsed[0]
-    if (first === undefined) return ""
+    const list = listOf(shares)
+    const count = list.length
+    if (count === 0) return ""
+    const first = parse(list[0], { index: 0 })
     const f = field(first.bits)
-    const parts = interpolate(parsed, first, 0)
+    const parts = interpolate(list, count, first, 0)
     // The secret is what follows the marker: the digits below the highest
     // bit that is set. With no bit set there is no marker, and 2.x gives
     // the zeros back.
@@ -407,13 +425,14 @@ export function combine(shares: readonly string[]): string {
 export function newShare(id: number | string, shares: readonly string[]): string {
     const given: unknown = typeof id === "string" ? Number.parseInt(id, 16) : id
     if (typeof given !== "number") refuse("id must be a number, or a string holding one in hex")
-    const parsed = parseAll(shares)
-    const first = parsed[0]
-    if (first === undefined) refuse("shares must hold at least one share")
+    const list = listOf(shares)
+    const count = list.length
+    if (count === 0) refuse("shares must hold at least one share")
+    const first = parse(list[0], { index: 0 })
     const f = field(first.bits)
     const at = Math.trunc(given)
     if (!isWhole(at, 1, f.max)) refuse(`id must be from 1 to ${f.max} for shares made at ${f.bits} bits`)
-    return shareText(f, at, interpolate(parsed, first, at))
+    return shareText(f, at, interpolate(list, count, first, at))
 }
 
 /**
