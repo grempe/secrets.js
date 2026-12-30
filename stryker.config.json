@@ -6,6 +6,7 @@
         "configFile": "vitest.config.ts"
     },
     "mutate": ["src/**/*.ts"],
+    "ignorePatterns": ["/tmp", "/dist", "/coverage", "/test/.work", "/test/bundlers/out"],
     "coverageAnalysis": "perTest",
     "ignoreStatic": false,
     "reporters": ["clear-text", "progress", "html", "json"],
