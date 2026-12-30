@@ -882,6 +882,24 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
             expect(() => call("combine", [holed])).toThrow(SecretsError)
         })
 
+        it("a list of 1,048,575 entries is read, and one of 1,048,576 is refused before any entry is", () => {
+            // The most shares the largest field has. Both lists are empty
+            // places only, so the one that is read is refused at its first.
+            const tooMany = "shares must be an array of at most 1,048,575 shares"
+            expect(() => call("combine", [new Array(1_048_575)])).toThrow(
+                expect.objectContaining({ code: "ERR_SHARE_FORMAT", index: 0 }),
+            )
+            expect(() => call("newShare", [3, new Array(1_048_575)])).toThrow(
+                expect.objectContaining({ code: "ERR_SHARE_FORMAT", index: 0 }),
+            )
+            expect(() => call("combine", [new Array(1_048_576)])).toThrow(
+                expect.objectContaining({ code: "ERR_ARGUMENT", message: tooMany }),
+            )
+            expect(() => call("newShare", [3, new Array(1_048_576)])).toThrow(
+                expect.objectContaining({ code: "ERR_ARGUMENT", message: tooMany }),
+            )
+        })
+
         it("an id that is neither a number nor a string is refused, where the published package converts it", () => {
             const shares = ["8011c0ffee", "8022c0ffee"]
             const third = call("newShare", [3, shares])
