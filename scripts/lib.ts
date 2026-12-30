@@ -1,6 +1,6 @@
 // What the scripts in this directory share.
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 /** The repository root, with a trailing slash. */
@@ -45,6 +45,18 @@ export function installed(command: string, versionFlag: string = "--version"): s
     const result = spawnSync(command, [versionFlag], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
     if (result.error || result.status !== 0) return undefined
     return result.stdout.trim().split("\n")[0] ?? ""
+}
+
+/** Where `npm run build:hermes` puts the `hermes` program. */
+export const HERMES_BUILD: string = `${WORK}hermes/build/bin/hermes`
+
+/**
+ * The `hermes` program to look for: the one the HERMES environment variable
+ * names, or else the one built here if there is one, or else the one on the
+ * PATH.
+ */
+export function hermesProgram(): string {
+    return process.env["HERMES"] ?? (existsSync(HERMES_BUILD) ? HERMES_BUILD : "hermes")
 }
 
 /** Throws unless two values have the same JSON text. */

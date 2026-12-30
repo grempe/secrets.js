@@ -4,7 +4,7 @@ node_modules
 # Build output: `npm run build`
 /dist/
 
-# Test output: coverage, mutation reports, bundler checks, the Hermes bundle
+# Test output: coverage, mutation reports, bundler checks, the Hermes build
 /coverage/
 /reports/
 /.stryker-tmp/

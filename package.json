@@ -29,6 +29,7 @@
     },
     "scripts": {
         "build": "node scripts/build.ts",
+        "build:hermes": "node scripts/build-hermes.ts",
         "check": "node scripts/check.ts",
         "check:bundlers": "node scripts/check-bundlers.ts",
         "check:package": "node scripts/check-package.ts",

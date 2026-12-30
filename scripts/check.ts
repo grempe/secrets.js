@@ -8,13 +8,16 @@
 // the PATH is used.
 //
 // A check that needs something that is not installed here (a browser, Deno,
-// Bun, Hermes, a linter) is reported as skipped, and does not fail the run. CI does
+// Bun, a linter) is reported as skipped, and does not fail the run. CI does
 // not use this script: each of its jobs runs one check, on a machine that
 // has what the check needs, so nothing is skipped there.
+//
+// The check on Hermes runs only here, never in CI. It needs a Hermes built by
+// `npm run build:hermes`. Without one, the bundle is run under Node alone.
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { chromium, firefox, webkit } from "playwright"
-import { bin, installed, ROOT } from "./lib.ts"
+import { bin, hermesProgram, installed, ROOT } from "./lib.ts"
 
 type Step = {
     readonly name: string
@@ -37,8 +40,7 @@ const browsers = Object.entries({ chromium, firefox, webkit }).map(
     }),
 )
 
-const hermes = process.env["HERMES"] ?? "hermes"
-const hermesFound = installed(hermes, "-version") !== undefined
+const hermesFound = installed(hermesProgram(), "-version") !== undefined
 
 const steps: readonly Step[] = [
     { name: "Lint and format", command: [bin("biome"), "check", "."] },
@@ -72,7 +74,7 @@ const steps: readonly Step[] = [
     {
         name: "Conformance script on Hermes",
         command: [node, "scripts/hermes.ts", ...(hermesFound ? ["--require"] : [])],
-        note: hermesFound ? undefined : "bundled and run under Node only: Hermes is not installed",
+        note: hermesFound ? undefined : "bundled and run under Node only: build Hermes with `npm run build:hermes`",
     },
     { name: "Package checks", command: [node, "scripts/check-package.ts"] },
     { name: "Bundler checks", command: [node, "scripts/check-bundlers.ts"] },

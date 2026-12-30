@@ -9,6 +9,11 @@ name: CI
 # only what it needs. The exception is the Node matrix of the test job,
 # which runs the newest release of each of its three major versions.
 #
+# The conformance check on Hermes, the engine of React Native, is not here.
+# No prebuilt Hermes exists to install, and building it takes ten minutes.
+# It runs on a developer's machine: `npm run build:hermes`, then
+# `npm run check`.
+#
 # Nothing here publishes, and no job has more than read access.
 
 on:
@@ -155,50 +160,6 @@ jobs:
           install_args: bun
       - name: Conformance script
         run: bun run test/conformance/plain.ts
-
-  # There is no current prebuilt `hermes` program: the last release with one
-  # is v0.13.0 of August 2024, which cannot run classes. So this job builds
-  # the Hermes that React Native ships, from its release tag, and caches the
-  # result. A first build takes several minutes.
-  hermes:
-    name: Conformance (Hermes)
-    runs-on: ubuntu-latest
-    env:
-      # The Hermes of React Native 0.89: the npm package hermes-compiler
-      # 260318099.0.9, tag hermes-v260318099.0.9 of github.com/meta/hermes.
-      HERMES_COMMIT: 68272abc6b3079246c1972be443f595be07dde08
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
-        with:
-          version: 2026.12.21
-          install_args: node
-      - run: npm ci --ignore-scripts
-      - name: Restore the Hermes build
-        id: hermes
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/hermes-build/bin/hermes
-          key: hermes-${{ runner.os }}-${{ runner.arch }}-${{ env.HERMES_COMMIT }}
-      - name: Build Hermes
-        if: steps.hermes.outputs.cache-hit != 'true'
-        working-directory: ${{ runner.temp }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends clang cmake ninja-build python3
-          git init --quiet hermes-src
-          git -C hermes-src fetch --quiet --depth 1 https://github.com/meta/hermes.git "$HERMES_COMMIT"
-          git -C hermes-src checkout --quiet FETCH_HEAD
-          test "$(git -C hermes-src rev-parse HEAD)" = "$HERMES_COMMIT"
-          cmake -S hermes-src -B hermes-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          cmake --build hermes-build --target hermes
-      - name: Conformance script
-        run: npm run conformance:hermes -- --require
-        env:
-          HERMES: ${{ runner.temp }}/hermes-build/bin/hermes
 
   bundlers:
     name: Bundler (${{ matrix.bundler }})

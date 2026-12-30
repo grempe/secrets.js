@@ -2,12 +2,13 @@
 // React Native (specification section 9).
 //
 //   node scripts/hermes.ts               runs it if Hermes is found, and says so if not
-//   node scripts/hermes.ts --require     fails if Hermes is not found (CI)
+//   node scripts/hermes.ts --require     fails if Hermes is not found
 //
-// Hermes is found through the HERMES environment variable (the path of the
-// `hermes` program), or else on the PATH. There is no current prebuilt
-// program to download: the `hermes` job in .github/workflows/ci.yml shows
-// how to build it from source, which takes about a minute on a fast machine.
+// There is no current prebuilt Hermes to install, so `npm run build:hermes`
+// builds one from source, and this script uses it when it is there. The
+// HERMES environment variable names another `hermes` program to use
+// instead, and failing both, one on the PATH is used. CI does not run this
+// check on Hermes, because the build takes ten minutes there.
 //
 // Hermes runs a single script. It has no module loader, so esbuild first
 // bundles test/conformance/plain.ts, the library source and both vector
@@ -17,7 +18,7 @@
 import { spawnSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { build } from "esbuild"
-import { ROOT, run, WORK } from "./lib.ts"
+import { hermesProgram, ROOT, run, WORK } from "./lib.ts"
 
 /** What `hermes -version` says of itself, or undefined if it does not run. */
 function hermesVersion(program: string): string | undefined {
@@ -50,10 +51,10 @@ console.log(`Bundled the conformance script for Hermes: ${outfile.slice(ROOT.len
 console.log("\nUnder Node:")
 run(process.execPath, [outfile])
 
-const hermes = process.env["HERMES"] ?? "hermes"
+const hermes = hermesProgram()
 const version = hermesVersion(hermes)
 if (version === undefined) {
-    const message = `Hermes was not found (looked for "${hermes}"). The bundle was not run under Hermes.`
+    const message = `Hermes was not found (looked for "${hermes}"). The bundle was not run under Hermes. \`npm run build:hermes\` builds it.`
     if (process.argv.includes("--require")) throw new Error(message)
     console.log(`\nSKIPPED: ${message}`)
 } else {
