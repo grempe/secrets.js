@@ -29,6 +29,7 @@
     },
     "scripts": {
         "build": "node scripts/build.ts",
+        "benchmark": "node scripts/benchmark.ts",
         "build:hermes": "node scripts/build-hermes.ts",
         "check": "node scripts/check.ts",
         "check:bundlers": "node scripts/check-bundlers.ts",
@@ -46,6 +47,7 @@
         "test:mutation": "stryker run",
         "test:watch": "vitest",
         "test:workers": "vitest run -c vitest.workers.config.ts",
+        "timing": "node scripts/timing.ts",
         "typecheck": "tsc -p tsconfig.json"
     },
     "devDependencies": {
