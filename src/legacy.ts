@@ -2,8 +2,433 @@
  * secrets.js-grempe/legacy: reads and writes the shares of versions 1.x and
  * 2.x. Specification section 6.3.
  *
- * Nothing is exported yet. The port of 2.1.0 is milestone M2.
+ * For the same arguments each function returns what version 2.1.0 returns,
+ * and throws where 2.1.0 throws. Tests hold it to that, against the
+ * published 2.1.0 and 1.2.0. What differs from 2.x:
+ *
+ * - `bits` and `padLength` are options of `share()`. There is no `init()`,
+ *   and no state is kept between calls.
+ * - Every error is a `SecretsError`.
+ * - Random bytes come only from `crypto.getRandomValues()`. There is no
+ *   `setRNG()`, `random()` or `getConfig()`.
+ * - The field arithmetic does not branch on, or index a table by, a secret
+ *   value.
+ *
+ * The share format of 1.x and 2.x has no check of any kind. A wrong,
+ * damaged or missing share gives a wrong secret, and no error. The main
+ * entry point, `secrets.js-grempe`, makes shares that are checked.
  *
  * @module
  */
-export {}
+import { SecretsError, type SecretsErrorDetails } from "./errors.ts"
+import { type Field, field, invert, multiply } from "./field.ts"
+import { hexCode, hexValue } from "./hex.ts"
+import { randomBytes } from "./random.ts"
+
+/** A whole number from `min` to `max`. */
+function isWhole(value: unknown, min: number, max: number): value is number {
+    return Number.isInteger(value) && (value as number) >= min && (value as number) <= max
+}
+
+function refuse(message: string): never {
+    throw new SecretsError("ERR_ARGUMENT", message)
+}
+
+// 2.x treats every value that counts as false as "not given": 0 and NaN as
+// well as undefined. So do the three functions below.
+
+function fieldOf(bits: unknown): Field {
+    const chosen = bits || 8
+    if (!isWhole(chosen, 3, 20)) refuse("bits must be a whole number from 3 to 20")
+    return field(chosen)
+}
+
+function padLengthOf(padLength: unknown): number {
+    const chosen = padLength || 128
+    if (!isWhole(chosen, 1, 1024)) refuse("padLength must be a whole number from 0 to 1024")
+    return chosen
+}
+
+function charBytesOf(bytesPerChar: unknown): number {
+    const chosen = bytesPerChar || 2
+    if (!isWhole(chosen, 1, 6)) refuse("bytesPerChar must be a whole number from 1 to 6")
+    return chosen
+}
+
+// The numbers that 1.x and 2.x work on are long: a secret or a share's data
+// read as one number. Such a number is held here as its digits, lowest digit
+// first, in one of two bases: 16, a hex digit to a place, as it is written;
+// and 2^bits, a field element to a place, as it is shared.
+
+/**
+ * The hex digits of a text as numbers, last digit first. A character that is
+ * not a hex digit gives −1.
+ */
+function digitsOf(text: string): Int8Array {
+    const count = text.length
+    const digits = new Int8Array(count)
+    for (let i = 0; i !== count; i++) digits[i] = hexValue(text.charCodeAt(count - 1 - i))
+    return digits
+}
+
+/** Whether every character was a hex digit. Looks at all of them. */
+function allHex(digits: Int8Array): boolean {
+    let all = 0
+    for (const digit of digits) all |= digit
+    return all >= 0
+}
+
+/** The text of a number's hex digits, in lower case. */
+function textOf(digits: ArrayLike<number>): string {
+    let text = ""
+    for (let i = digits.length; i !== 0; i--) text += String.fromCharCode(hexCode(digits[i - 1] as number))
+    return text
+}
+
+/**
+ * How many digits a number has without the zeros at its front. It stops at
+ * the lowest digit, because what is before that is not a zero.
+ */
+function significant(digits: ArrayLike<number>): number {
+    let size = digits.length
+    while (digits[size - 1] === 0) size--
+    return size
+}
+
+/**
+ * The lowest `bits` bits of a number, moved from digits of `from` bits each
+ * to `count` digits of `to` bits each.
+ */
+function regroup(source: ArrayLike<number>, from: number, bits: number, to: number, count: number): Int32Array {
+    const out = new Int32Array(count)
+    for (let k = 0; k !== bits; k++) {
+        const bit = ((source[Math.floor(k / from)] as number) >> (k % from)) & 1
+        const place = Math.floor(k / to)
+        out[place] = (out[place] as number) | (bit << (k % to))
+    }
+    return out
+}
+
+/** A number's hex text, from its field elements. */
+function hexOf(parts: Int32Array, f: Field, bits: number = f.bits * parts.length): string {
+    return textOf(regroup(parts, f.bits, bits, 4, Math.ceil(bits / 4)))
+}
+
+/** How many hex digits a share's id takes, which depends on the field. */
+function idDigits(f: Field): number {
+    return f.max.toString(16).length
+}
+
+/** A share's text: the field size in base 36, the id in hex, then the data. */
+function shareText(f: Field, id: number, parts: Int32Array): string {
+    return f.bits.toString(36).toUpperCase() + id.toString(16).padStart(idDigits(f), "0") + hexOf(parts, f)
+}
+
+type Parsed = {
+    readonly bits: number
+    readonly id: number
+    /** The data as it was written. */
+    readonly data: string
+    /** The data's hex digits, last first. */
+    readonly digits: Int8Array
+}
+
+// 2.x accepts a String object for a share, as well as a string. This gives
+// the text of either, and of nothing else. An object cannot fake it.
+function stringOf(value: unknown): string | undefined {
+    try {
+        return String.prototype.valueOf.call(value)
+    } catch {
+        // Neither a string nor a String object.
+    }
+    return undefined
+}
+
+/** Reads one share. `where` holds its position in a list, if it came in one. */
+function parse(share: unknown, where?: SecretsErrorDetails): Parsed {
+    const text = stringOf(share)
+    if (text !== undefined) {
+        const bits = Number.parseInt(text.charAt(0), 36)
+        if (isWhole(bits, 3, 20)) {
+            const f = field(bits)
+            const idEnd = 1 + idDigits(f)
+            const id = Number.parseInt(text.slice(1, idEnd), 16)
+            const data = text.slice(idEnd)
+            // Every character after the first must be a hex digit. The id is
+            // checked this way too, because parseInt() stops at the first
+            // character it cannot read.
+            const digits = digitsOf(text.slice(1))
+            if (data !== "" && allHex(digits) && isWhole(id, 1, f.max)) {
+                return { bits, id, data, digits: digits.subarray(0, data.length) }
+            }
+        }
+    }
+    // The share is left out of the message: it is secret material.
+    throw new SecretsError("ERR_SHARE_FORMAT", "not a share made by version 1.x or 2.x", where)
+}
+
+function parseAll(shares: unknown): Parsed[] {
+    if (!Array.isArray(shares)) refuse("shares must be an array")
+    // Array.from() visits a hole in the list as a missing share. map() would skip it.
+    return Array.from(shares, (share: unknown, index) => parse(share, { index }))
+}
+
+function mismatch(message: string): never {
+    throw new SecretsError("ERR_SHARE_MISMATCH", message)
+}
+
+/**
+ * What each share's data is multiplied by to give the value at `at`: the
+ * value there of the polynomial that is 1 at this share's id and 0 at every
+ * other one's. It is built from ids alone, which are public.
+ */
+function weights(ids: readonly number[], at: number, f: Field): number[] {
+    return ids.map((id, i) => {
+        let [over, under] = [1, 1]
+        for (const [j, other] of ids.entries()) {
+            if (j !== i) {
+                over = multiply(over, at ^ other, f)
+                under = multiply(under, id ^ other, f)
+            }
+        }
+        return multiply(over, invert(under, f), f)
+    })
+}
+
+/**
+ * The value at `at` of the polynomial through the shares, for each field
+ * element of their data: the secret's number at 0, another share's data at
+ * its id. `first` is the first of the shares, and gives the field.
+ */
+function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int32Array {
+    const f = field(first.bits)
+    const ids: number[] = []
+    const rows: Int8Array[] = []
+    // For each id, its data without the zeros at the front, in lower case.
+    const seen = new Map<number, string>()
+    let [shortest, longest, mostSignificant, widest] = [Number.POSITIVE_INFINITY, 0, 0, 0]
+
+    for (const share of shares) {
+        if (share.bits !== first.bits) mismatch("the shares were made with different bits settings")
+        const size = significant(share.digits)
+        const written = textOf(share.digits.subarray(0, size))
+        shortest = Math.min(shortest, share.digits.length)
+        longest = Math.max(longest, share.digits.length)
+        mostSignificant = Math.max(mostSignificant, size)
+        const known = seen.get(share.id)
+        if (known === undefined) {
+            seen.set(share.id, written)
+            ids.push(share.id)
+            rows.push(share.digits)
+            widest = Math.max(widest, share.digits.length)
+        } else if (known !== written) {
+            // The same share twice is fine. Two that differ cannot both
+            // belong to the secret.
+            mismatch("two shares have the same id and different data")
+        }
+    }
+
+    // Shares of one secret hold the same number of digits. Where bits is not
+    // a multiple of 4, newShare() can put zeros at the front of a share, so
+    // there a share may be longer than the shortest if the extra digits are
+    // all zeros. This is the rule of 2.1.0, no stricter and no looser.
+    if (mostSignificant > shortest || (f.bits % 4 === 0 && longest !== shortest)) {
+        mismatch("the shares have different lengths")
+    }
+
+    // A repeated share adds nothing, so it does not make the result longer.
+    const count = Math.ceil((4 * widest) / f.bits)
+    const result = new Int32Array(count)
+    for (const [i, weight] of weights(ids, at, f).entries()) {
+        const digits = rows[i] as Int8Array
+        const parts = regroup(digits, 4, 4 * digits.length, f.bits, count)
+        for (let p = 0; p !== count; p++) {
+            result[p] = (result[p] as number) ^ multiply(parts[p] as number, weight, f)
+        }
+    }
+    return result
+}
+
+function ownOption(options: object, name: string): unknown {
+    return Object.hasOwn(options, name) ? (options as Record<string, unknown>)[name] : undefined
+}
+
+/**
+ * Splits a secret into shares, in the format of versions 1.x and 2.x.
+ *
+ * @param secretHex The secret, as hex digits. It may be empty.
+ * @param numShares How many shares to make: 2 to `2^bits − 1`.
+ * @param threshold How many shares are needed to get the secret back: 2 to
+ *   `numShares`.
+ * @param options `bits` is the field size, 3 to 20, by default 8. `padLength`
+ *   hides the secret's length: the secret is padded with zeros to a multiple
+ *   of this many bits, 1 to 1024, by default 128. As in 2.x, 0 means the
+ *   default.
+ * @returns The shares, in id order from 1.
+ * @throws SecretsError `ERR_ARGUMENT` for a wrong argument, `ERR_NO_RANDOM`
+ *   if the platform has no `crypto.getRandomValues()`.
+ */
+export function share(
+    secretHex: string,
+    numShares: number,
+    threshold: number,
+    options?: { bits?: number | undefined; padLength?: number | undefined },
+): string[] {
+    // Each option is read once, and only as the object's own property, so
+    // that nothing planted on Object.prototype can set one.
+    if (options !== undefined && (typeof options !== "object" || options === null)) {
+        refuse("options must be an object")
+    }
+    const f = fieldOf(options && ownOption(options, "bits"))
+    const padLength = padLengthOf(options && ownOption(options, "padLength"))
+    if (typeof secretHex !== "string") refuse("the secret must be a string of hex digits")
+    if (!isWhole(numShares, 2, f.max)) refuse(`numShares must be a whole number from 2 to ${f.max}, at ${f.bits} bits`)
+    if (!isWhole(threshold, 2, numShares)) refuse("threshold must be a whole number from 2 to numShares")
+
+    // The number that is shared: the secret's digits with a 1 in front of
+    // them, which marks where the secret starts, since zeros in front of a
+    // number would otherwise be lost. Zeros are then put before the marker,
+    // up to a multiple of padLength bits.
+    const secret = digitsOf(secretHex)
+    if (!allHex(secret)) refuse("the secret must be a string of hex digits")
+    const marked = new Int8Array(secret.length + 1)
+    marked.set(secret)
+    marked[secret.length] = 1
+    const length = 4 * secret.length + 1
+    const count = Math.ceil((padLength * Math.ceil(length / padLength)) / f.bits)
+    const parts = regroup(marked, 4, length, f.bits, count)
+
+    // 2.x draws each coefficient as whole bytes, reads them as hex digits,
+    // and uses the first digits that hold `bits` bits. Where that is not all
+    // of them, the last digit is not used.
+    const bytesEach = Math.ceil(f.bits / 8)
+    const unused = 8 * bytesEach - 4 * Math.ceil(f.bits / 4)
+
+    const values = Array.from({ length: numShares }, () => new Int32Array(count))
+    const coefficients = new Int32Array(threshold)
+    // In the order 2.x draws in: the lowest field element first, and for
+    // each one the coefficients from the lowest power up.
+    for (let p = 0; p !== count; p++) {
+        const random = randomBytes((threshold - 1) * bytesEach)
+        coefficients[0] = parts[p] as number
+        for (let c = 1; c !== threshold; c++) {
+            let drawn = 0
+            for (let b = 0; b !== bytesEach; b++) drawn = (drawn << 8) | (random[(c - 1) * bytesEach + b] as number)
+            coefficients[c] = (drawn >> unused) & f.max
+        }
+        // The polynomial's value at each share's id, by Horner's method. The
+        // id is public; the coefficients and the value are not.
+        for (const [s, row] of values.entries()) {
+            let y = 0
+            for (let c = threshold; c !== 0; c--) y = multiply(y, s + 1, f) ^ (coefficients[c - 1] as number)
+            row[p] = y
+        }
+    }
+    return values.map((row, s) => shareText(f, s + 1, row))
+}
+
+/**
+ * Combines shares of versions 1.x and 2.x into the secret they were made
+ * from.
+ *
+ * Nothing in these shares can be checked. Too few shares, a share of
+ * another secret, or a share that was changed, give a wrong result and no
+ * error. An empty list gives an empty string, as in 2.x.
+ *
+ * @param shares The shares, in any order. A share given twice counts once.
+ * @returns The secret, as hex digits.
+ * @throws SecretsError `ERR_ARGUMENT` if `shares` is not an array,
+ *   `ERR_SHARE_FORMAT` (with `index`) for something that is not a share, and
+ *   `ERR_SHARE_MISMATCH` for shares that cannot belong together: different
+ *   `bits`, different lengths, or one id with two different data.
+ */
+export function combine(shares: readonly string[]): string {
+    const parsed = parseAll(shares)
+    const first = parsed[0]
+    if (first === undefined) return ""
+    const f = field(first.bits)
+    const parts = interpolate(parsed, first, 0)
+    // The secret is what follows the marker: the digits below the highest
+    // bit that is set. With no bit set there is no marker, and 2.x gives
+    // the zeros back.
+    const size = significant(parts)
+    if (size === 0) return hexOf(parts, f)
+    return hexOf(parts, f, f.bits * (size - 1) + 31 - Math.clz32(parts[size - 1] as number))
+}
+
+/**
+ * Makes another share for an existing set, from at least the threshold
+ * number of its shares.
+ *
+ * @param id The new share's id: a whole number from 1 to `2^bits − 1`, or a
+ *   string holding one in hex. As in 2.x, the fraction of a number is
+ *   dropped. Giving the id of one of the shares returns that share.
+ * @param shares Shares of the set.
+ * @returns The new share.
+ * @throws SecretsError As `combine()`, and `ERR_ARGUMENT` for a wrong id or
+ *   an empty list.
+ */
+export function newShare(id: number | string, shares: readonly string[]): string {
+    const given: unknown = typeof id === "string" ? Number.parseInt(id, 16) : id
+    if (typeof given !== "number") refuse("id must be a number, or a string holding one in hex")
+    const parsed = parseAll(shares)
+    const first = parsed[0]
+    if (first === undefined) refuse("shares must hold at least one share")
+    const f = field(first.bits)
+    const at = Math.trunc(given)
+    if (!isWhole(at, 1, f.max)) refuse(`id must be from 1 to ${f.max} for shares made at ${f.bits} bits`)
+    return shareText(f, at, interpolate(parsed, first, at))
+}
+
+/**
+ * Reads the parts of a share of versions 1.x and 2.x.
+ *
+ * @returns `bits`, the field size the share was made with; `id`, its number;
+ *   and `data`, its hex digits as they were written.
+ * @throws SecretsError `ERR_SHARE_FORMAT` for something that is not a share.
+ */
+export function extractShareComponents(share: string): { bits: number; id: number; data: string } {
+    const { bits, id, data } = parse(share)
+    return { bits, id, data }
+}
+
+/**
+ * Converts a string to hex: each UTF-16 code unit becomes `bytesPerChar`
+ * bytes, and the last character comes first, as in 2.x.
+ *
+ * @param bytesPerChar 1 to 6, by default 2.
+ * @throws SecretsError `ERR_ARGUMENT` for a wrong argument, and for a
+ *   character that does not fit in one byte when `bytesPerChar` is 1.
+ */
+export function str2hex(str: string, bytesPerChar?: number): string {
+    if (typeof str !== "string") refuse("str must be a string")
+    const width = 2 * charBytesOf(bytesPerChar)
+    const max = 16 ** width - 1
+    let hex = ""
+    for (let i = 0; i !== str.length; i++) {
+        const code = str.charCodeAt(i)
+        if (code > max) refuse("a character does not fit in bytesPerChar bytes")
+        hex = code.toString(16).padStart(width, "0") + hex
+    }
+    return hex
+}
+
+/**
+ * Converts hex made by `str2hex()` back to the string.
+ *
+ * As in 2.x, the hex is not checked: it is read with `parseInt()`, group by
+ * group, and a group that is not a number becomes the character U+0000.
+ *
+ * @param bytesPerChar 1 to 6, by default 2.
+ * @throws SecretsError `ERR_ARGUMENT` for a wrong argument.
+ */
+export function hex2str(hex: string, bytesPerChar?: number): string {
+    if (typeof hex !== "string") refuse("hex must be a string")
+    const width = 2 * charBytesOf(bytesPerChar)
+    const padded = "0".repeat((width - (hex.length % width)) % width) + hex
+    let str = ""
+    for (let i = 0; i !== padded.length; i += width) {
+        str = String.fromCharCode(Number.parseInt(padded.slice(i, i + width), 16)) + str
+    }
+    return str
+}

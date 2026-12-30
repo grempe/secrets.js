@@ -11,7 +11,14 @@ describe("entry points", () => {
         expect(main.SecretsError).toBeTypeOf("function")
     })
 
-    it("the legacy entry exports nothing yet", () => {
-        expect(Object.keys(legacy)).toEqual([])
+    it("the legacy entry exports the six functions of section 6.3", () => {
+        expect(Object.keys(legacy).sort()).toEqual([
+            "combine",
+            "extractShareComponents",
+            "hex2str",
+            "newShare",
+            "share",
+            "str2hex",
+        ])
     })
 })
