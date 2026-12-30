@@ -2,15 +2,18 @@
  * secrets.js-grempe/legacy: reads and writes the shares of versions 1.x and
  * 2.x. Specification section 6.3.
  *
- * For the same arguments each function returns what version 2.1.0 returns,
- * and throws where 2.1.0 throws. Tests hold it to that, against the
- * published 2.1.0 and 1.2.0. What differs from 2.x:
+ * For the same arguments, and for `share()` the same random bytes for its
+ * coefficients as 2.1.0 draws under Node, each function returns what version
+ * 2.1.0 returns, and throws where 2.1.0 throws. Tests hold it to that,
+ * against the published 2.1.0 and 1.2.0. What differs from 2.x:
  *
  * - `bits` and `padLength` are options of `share()`. There is no `init()`,
- *   and no setting is kept between calls.
- * - Every error is a `SecretsError`.
+ *   and nothing is kept between calls.
+ * - Every error the library throws is a `SecretsError`. The engine's own
+ *   error for a result too long to hold passes through.
  * - Random bytes come only from `crypto.getRandomValues()`. There is no
- *   `setRNG()`, `random()` or `getConfig()`.
+ *   `setRNG()`, `random()` or `getConfig()`. The test of the random source
+ *   that 2.x makes in `init()` is made by each call of `share()`.
  * - The field arithmetic does not branch on, or index a table by, a secret
  *   value.
  *
@@ -249,29 +252,11 @@ function interpolate(shares: readonly Parsed[], first: Parsed, at: number): Int3
     return result
 }
 
-// How many zero bits the random source has given in a row, as whole
-// coefficients. As in 2.x it is counted from one call of share() to the
-// next, and only a coefficient that is not zero sets it back.
-let zeroRunBits = 0
-
-/**
- * Counts a coefficient that was just drawn, and throws once 128 zero bits
- * have been drawn in a row, as 2.x does since 2.0.1. Zero is a coefficient
- * like any other, and is used like any other. A source that gives nothing
- * but zeros is broken: every share would be the secret itself. A working
- * source gives 128 zero bits in a row once in 2^128 times.
- *
- * A coefficient is a secret value, so the count is kept with masks. The one
- * branch is on the count reaching 128, which is the error itself and says
- * nothing about a secret (specification section 2.5).
- */
-function countZeros(coefficient: number, f: Field): void {
-    // All ones for a coefficient of zero, and zero for any other.
-    const isZero = ~((coefficient | -coefficient) >> 31)
-    zeroRunBits = (zeroRunBits + f.bits) & isZero
-    if (zeroRunBits >= 128) {
-        throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros, 128 zero bits in a row")
-    }
+// A random source that gives nothing but zeros is broken, and every share
+// made from it would be the secret itself. A working source gives 128 zero
+// bits in a row once in 2^128 times.
+function onlyZeros(): never {
+    throw new SecretsError("ERR_NO_RANDOM", "crypto.getRandomValues() returned only zeros, 128 zero bits in a row")
 }
 
 function ownOption(options: object, name: string): unknown {
@@ -292,7 +277,8 @@ function ownOption(options: object, name: string): unknown {
  * @returns The shares, in id order from 1.
  * @throws SecretsError `ERR_ARGUMENT` for a wrong argument, `ERR_NO_RANDOM`
  *   if the platform has no `crypto.getRandomValues()`, or if it gives only
- *   zeros: 128 zero bits in a row, counted across calls as 2.x counts them.
+ *   zeros: 16 zero bytes when the call tests it, or 128 zero bits in a row
+ *   as coefficients.
  */
 export function share(
     secretHex: string,
@@ -324,14 +310,31 @@ export function share(
     const count = Math.ceil((padLength * Math.ceil(length / padLength)) / f.bits)
     const parts = regroup(marked, 4, length, f.bits, count)
 
-    // 2.x draws each coefficient as whole bytes, reads them as hex digits,
-    // and uses the first digits that hold `bits` bits. Where that is not all
-    // of them, the last digit is not used.
+    // 2.x tests its random source in init(), before any share is made, and
+    // refuses one that gives 128 zero bits. Here each call makes that test,
+    // on 16 bytes that are used for nothing else. They are not secret, but
+    // there is no reason to stop at the first that is not zero.
+    const probe = randomBytes(16)
+    let anyBit = 0
+    for (let i = 0; i !== 16; i++) anyBit |= probe[i] as number
+    if (anyBit === 0) onlyZeros()
+
+    // 2.x under Node draws each coefficient as whole bytes, reads them as
+    // hex digits, and uses the first digits that hold `bits` bits. Where
+    // that is not all of them, the last digit is not used. (In a browser 2.x
+    // draws four bytes for each coefficient. That is not followed here.)
     const bytesEach = Math.ceil(f.bits / 8)
     const unused = 8 * bytesEach - 4 * Math.ceil(f.bits / 4)
 
     const values = Array.from({ length: numShares }, () => new Int32Array(count))
     const coefficients = new Int32Array(threshold)
+    // How many zero bits the coefficients of this call have held in a row.
+    // 2.x since 2.0.1 refuses the source at 128, and so does this. Zero is a
+    // coefficient like any other, and is used like any other. A coefficient
+    // is a secret value, so the count is kept with masks: the one branch is
+    // on the count reaching 128, which is the error itself and says nothing
+    // about a secret (specification section 2.5).
+    let zeroBits = 0
     // In the order 2.x draws in: the lowest field element first, and for
     // each one the coefficients from the lowest power up.
     for (let p = 0; p !== count; p++) {
@@ -341,7 +344,10 @@ export function share(
             let drawn = 0
             for (let b = 0; b !== bytesEach; b++) drawn = (drawn << 8) | (random[(c - 1) * bytesEach + b] as number)
             const coefficient = (drawn >> unused) & f.max
-            countZeros(coefficient, f)
+            // All ones for a coefficient of zero, and zero for any other.
+            const isZero = ~((coefficient | (0 - coefficient)) >> 31)
+            zeroBits = (zeroBits + f.bits) & isZero
+            if (zeroBits >= 128) onlyZeros()
             coefficients[c] = coefficient
         }
         // The polynomial's value at each share's id, by Horner's method. The
@@ -390,7 +396,9 @@ export function combine(shares: readonly string[]): string {
  *
  * @param id The new share's id: a whole number from 1 to `2^bits − 1`, or a
  *   string holding one in hex. As in 2.x, the fraction of a number is
- *   dropped. Giving the id of one of the shares returns that share.
+ *   dropped. Giving the id of one of the shares returns that share written
+ *   anew: in lower case, and with zeros in front up to a whole number of
+ *   field elements, which can make it longer than it was.
  * @param shares Shares of the set.
  * @returns The new share.
  * @throws SecretsError As `combine()`, and `ERR_ARGUMENT` for a wrong id or

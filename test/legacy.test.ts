@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { SecretsError } from "../src/errors.ts"
 import { combine, extractShareComponents, hex2str, newShare, share, str2hex } from "../src/legacy.ts"
 import {
@@ -15,8 +15,9 @@ import {
     type LegacyVectors,
     SOURCE,
     VECTORS,
+    withCoefficientBytes,
 } from "./conformance/legacy.ts"
-import { withoutCrypto, withoutGetRandomValues, withRandomBytes, withRandomSource } from "./conformance/random.ts"
+import { withoutCrypto, withoutGetRandomValues, withRandomSource } from "./conformance/random.ts"
 
 // The legacy entry point: the API of versions 1.x and 2.x (specification
 // section 6.3).
@@ -57,14 +58,6 @@ const mismatch = (message: string) => ({ code: "ERR_SHARE_MISMATCH", message })
 const dataOf = (text: string): string => extractShareComponents(text).data
 
 const ALL_BITS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-
-// share() counts the zero bits its random source gives in a row, from one
-// call to the next, and a coefficient that is not zero ends the count. One
-// is drawn before each test, so that no test starts with what another left.
-function clearZeroCount(): void {
-    withRandomBytes(Uint8Array.of(0xff), () => share("", 2, 2, { padLength: 1 }))
-}
-beforeEach(clearZeroCount)
 
 describe("what 2.1.0 gave, as recorded", () => {
     it("is the file this suite expects", () => {
@@ -160,7 +153,7 @@ describe("what 2.1.0 gave, as recorded", () => {
         it("random bytes that are not all used", () => {
             const entry = first(VECTORS.share)
             expect(() => checkShare(altered({ share: [{ ...entry, random: `${entry.random}00` }] }))).toThrow(
-                "64 random bytes were drawn, and the test supplies 65",
+                "80 random bytes were drawn, and the test supplies 81",
             )
         })
 
@@ -294,7 +287,7 @@ describe("share()", () => {
 
     it("takes options that are not given, in any of the ways 2.x does", () => {
         const random = Uint8Array.from({ length: 16 }, (_, i) => 17 * i + 3)
-        const made = (options?: unknown) => withRandomBytes(random, () => call("share", ["c0ffee", 3, 2, options]))
+        const made = (options?: unknown) => withCoefficientBytes(random, () => call("share", ["c0ffee", 3, 2, options]))
         const expected = made()
         expect(expected).toHaveLength(3)
         expect(made({})).toEqual(expected)
@@ -324,13 +317,15 @@ describe("share()", () => {
     it("reads an option only as the object's own property, and once", () => {
         const prototype = Object.prototype as { bits?: number; padLength?: number }
         const random = Uint8Array.from({ length: 16 }, (_, i) => 5 * i + 1)
-        const expected = withRandomBytes(random, () => share("c0ffee", 3, 2))
+        const expected = withCoefficientBytes(random, () => share("c0ffee", 3, 2))
         prototype.bits = 10
         prototype.padLength = 8
         try {
-            expect(withRandomBytes(random, () => share("c0ffee", 3, 2))).toEqual(expected)
-            expect(withRandomBytes(random, () => share("c0ffee", 3, 2, {}))).toEqual(expected)
-            expect(withRandomBytes(random, () => share("c0ffee", 3, 2, Object.create({ bits: 12 })))).toEqual(expected)
+            expect(withCoefficientBytes(random, () => share("c0ffee", 3, 2))).toEqual(expected)
+            expect(withCoefficientBytes(random, () => share("c0ffee", 3, 2, {}))).toEqual(expected)
+            expect(withCoefficientBytes(random, () => share("c0ffee", 3, 2, Object.create({ bits: 12 })))).toEqual(
+                expected,
+            )
         } finally {
             delete prototype.bits
             delete prototype.padLength
@@ -409,7 +404,7 @@ describe("share()", () => {
         // element. With 2 of 2, share 1 is that 1 with the one coefficient
         // added to it.
         const coefficient = (bits: number, bytes: number[]): number => {
-            const shares = withRandomBytes(Uint8Array.from(bytes), () => share("", 2, 2, { bits, padLength: 1 }))
+            const shares = withCoefficientBytes(Uint8Array.from(bytes), () => share("", 2, 2, { bits, padLength: 1 }))
             return Number.parseInt(dataOf(shares[0] as string), 16) ^ 1
         }
         expect(coefficient(8, [0xab])).toBe(0xab)
@@ -449,82 +444,153 @@ describe("share()", () => {
             )
             return calls
         }
-        expect(drawn(2, {})).toEqual(Array.from({ length: 16 }, () => 1))
-        expect(drawn(5, {})).toEqual(Array.from({ length: 16 }, () => 4))
-        expect(drawn(3, { padLength: 8 })).toEqual([2, 2, 2, 2])
-        expect(drawn(3, { bits: 3, padLength: 1 })).toEqual(Array.from({ length: 9 }, () => 2))
-        expect(drawn(3, { bits: 12, padLength: 1 })).toEqual([4, 4, 4])
-        expect(drawn(4, { bits: 20, padLength: 1 })).toEqual([9, 9])
+        // First the 16 bytes that test the source, at every setting.
+        expect(drawn(2, {})).toEqual([16, ...Array.from({ length: 16 }, () => 1)])
+        expect(drawn(5, {})).toEqual([16, ...Array.from({ length: 16 }, () => 4)])
+        expect(drawn(3, { padLength: 8 })).toEqual([16, 2, 2, 2, 2])
+        expect(drawn(3, { bits: 3, padLength: 1 })).toEqual([16, ...Array.from({ length: 9 }, () => 2)])
+        expect(drawn(3, { bits: 12, padLength: 1 })).toEqual([16, 4, 4, 4])
+        expect(drawn(4, { bits: 20, padLength: 1 })).toEqual([16, 9, 9])
     })
 
     describe("and a random source that gives only zeros", () => {
-        // The rule of 2.x since 2.0.1. A coefficient of zero is used like any
-        // other, and 128 zero bits in a row are refused.
         const onlyZeros = {
             code: "ERR_NO_RANDOM",
             message: "crypto.getRandomValues() returned only zeros, 128 zero bits in a row",
         }
-        /** share() with one coefficient to a byte: 2 of 2 at 8 bits, and as many bytes as are given. */
-        const drawing = (
-            bytes: number[],
-            options: { bits?: number; padLength?: number } = { padLength: 8 * bytes.length },
-        ) => withRandomBytes(Uint8Array.from(bytes), () => share("", 2, 2, options))
+        /** A source that returns without filling anything, as a broken stub does. */
+        const fillsNothing = (): void => {}
         const zeros = (count: number, value = 0): number[] => Array.from({ length: count }, () => value)
-
-        it("is refused: every share would be the secret itself", () => {
-            const refused = withRandomSource(
-                (bytes) => bytes.fill(0),
-                () => refusal("share", "c0ffee", 3, 2),
+        /** The bytes 2.x under Node would draw for these coefficients, with the bits it does not use set. */
+        const bytesOf = (bits: number, coefficients: readonly number[]): Uint8Array => {
+            const each = Math.ceil(bits / 8)
+            const unused = 8 * each - 4 * Math.ceil(bits / 4)
+            const bytes = new Uint8Array(each * coefficients.length)
+            coefficients.forEach((coefficient, c) => {
+                let value = coefficient * 2 ** unused + (2 ** unused - 1)
+                for (let b = each; b !== 0; b--) {
+                    bytes[c * each + b - 1] = value % 256
+                    value = Math.floor(value / 256)
+                }
+            })
+            return bytes
+        }
+        /** share() of an empty secret, 2 of 2, which draws exactly these coefficients, one for each field element. */
+        const drawing = (coefficients: readonly number[], bits = 8): string[] =>
+            withCoefficientBytes(bytesOf(bits, coefficients), () =>
+                share("", 2, 2, { bits, padLength: bits * coefficients.length }),
             )
-            expect(refused).toEqual(onlyZeros)
+
+        describe("tests its source with 16 bytes that it uses for nothing else", () => {
+            it.each(ALL_BITS)("and refuses one that fills nothing, on the first call, at %i bits", (bits) => {
+                for (const padLength of [1, 8, 128]) {
+                    const asked: number[] = []
+                    const refused = withRandomSource(
+                        (bytes) => {
+                            asked.push(bytes.length)
+                            fillsNothing()
+                        },
+                        () => refusal("share", "c0ffee", 3, 2, { bits, padLength }),
+                    )
+                    expect(refused, `padLength ${padLength}`).toEqual(onlyZeros)
+                    // Refused on those 16 bytes: no coefficient was drawn.
+                    expect(asked).toEqual([16])
+                }
+            })
+
+            it("and takes one that gives a single one bit, wherever it is", () => {
+                const coefficients = Uint8Array.of(0xab, 0xcd, 0xef, 0x12)
+                const expected = withCoefficientBytes(coefficients, () => share("c0ffee", 3, 2, { padLength: 16 }))
+                expect(expected).toHaveLength(3)
+                for (let bit = 0; bit < 128; bit++) {
+                    const probe = new Uint8Array(16)
+                    probe[bit >> 3] = 1 << (bit & 7)
+                    const made = withCoefficientBytes(
+                        coefficients,
+                        () => share("c0ffee", 3, 2, { padLength: 16 }),
+                        probe,
+                    )
+                    // The same shares whatever those 16 bytes are: they are not used.
+                    expect(made, `bit ${bit}`).toEqual(expected)
+                }
+                const full = new Uint8Array(16).fill(0xff)
+                expect(
+                    withCoefficientBytes(coefficients, () => share("c0ffee", 3, 2, { padLength: 16 }), full),
+                ).toEqual(expected)
+            })
+
+            it("after the arguments are checked, and before any coefficient is drawn", () => {
+                expect(withRandomSource(fillsNothing, () => refusal("share", "xyz", 3, 2)).code).toBe("ERR_ARGUMENT")
+                expect(withRandomSource(fillsNothing, () => refusal("share", "ab", 3, 4)).code).toBe("ERR_ARGUMENT")
+                expect(withRandomSource(fillsNothing, () => refusal("share", "ab", 3, 2)).code).toBe("ERR_NO_RANDOM")
+            })
         })
 
-        it("is refused at the 128th zero bit in a row, and not before", () => {
-            // 15 zero coefficients of 8 bits, and one that is not zero: 127 zero bits and a one.
-            const shares = drawing([...zeros(15), 0x01])
-            expect(shares.map(dataOf)).toEqual(["01000000000000000000000000000001", "02000000000000000000000000000001"])
-            expect(() => drawing(zeros(16))).toThrow(SecretsError)
-            expect(thrownBy(() => drawing(zeros(16)))).toMatchObject(onlyZeros)
-            // Coefficients of 3 bits: 42 are 126 bits, and the 43rd is too many.
-            clearZeroCount()
-            expect(drawing([...zeros(42), 0x10], { bits: 3, padLength: 3 * 43 })).toHaveLength(2)
-            expect(thrownBy(() => drawing(zeros(43), { bits: 3, padLength: 3 * 43 }))).toMatchObject(onlyZeros)
-            // Coefficients of 20 bits, in 3 bytes each: 6 are 120 bits, and the 7th is too many.
-            clearZeroCount()
-            expect(drawing([...zeros(18), 0, 0, 0x10], { bits: 20, padLength: 140 })).toHaveLength(2)
-            expect(thrownBy(() => drawing(zeros(21), { bits: 20, padLength: 140 }))).toMatchObject(onlyZeros)
-        })
+        // The rule of 2.x since 2.0.1. A coefficient of zero is used like any
+        // other, and 128 zero bits in a row are refused.
+        describe("counts the zero bits its coefficients hold in a row", () => {
+            it("and refuses the 128th, and not the 127th", () => {
+                // 15 zero coefficients of 8 bits, and one that is not zero: 127 zero bits and a one.
+                const shares = drawing([...zeros(15), 0x01])
+                expect(shares.map(dataOf)).toEqual([
+                    "01000000000000000000000000000001",
+                    "02000000000000000000000000000001",
+                ])
+                expect(() => drawing(zeros(16))).toThrow(SecretsError)
+                expect(thrownBy(() => drawing(zeros(16)))).toMatchObject(onlyZeros)
+            })
 
-        it("is judged by the coefficients, not by the bytes: bits of a byte that are not used do not count", () => {
-            // At 3 bits the coefficient is in the first hex digit of a byte.
-            expect(thrownBy(() => drawing(zeros(43, 0x0f), { bits: 3, padLength: 3 * 43 }))).toMatchObject(onlyZeros)
-            clearZeroCount()
-            expect(drawing(zeros(43, 0x10), { bits: 3, padLength: 3 * 43 })).toHaveLength(2)
-        })
+            it.each(ALL_BITS)("in whole coefficients, at %i bits", (bits) => {
+                // As many zero coefficients as stay under 128 bits.
+                const most = Math.ceil(128 / bits) - 1
+                expect(thrownBy(() => drawing(zeros(most + 1), bits))).toMatchObject(onlyZeros)
+                expect(drawing([...zeros(most), 1], bits)).toHaveLength(2)
+                // A coefficient with any one bit set is not zero, and starts the count again.
+                for (let bit = 0; bit < bits; bit++) {
+                    const made = drawing([...zeros(most), 2 ** bit, ...zeros(most)], bits)
+                    expect(made, `bit ${bit}`).toHaveLength(2)
+                    expect(thrownBy(() => drawing([2 ** bit, ...zeros(most + 1)], bits))).toMatchObject(onlyZeros)
+                }
+            })
 
-        it("starts again at any coefficient that is not zero", () => {
-            const bytes = [...zeros(15), 0x80, ...zeros(15), 0x01, ...zeros(15), 0xff]
-            expect(drawing(bytes)).toHaveLength(2)
-            expect(drawing([...zeros(15), 0x02, ...zeros(15)])).toHaveLength(2)
-            clearZeroCount()
-        })
+            it("by the coefficient, not by the bytes: bits of a byte that are not used do not count", () => {
+                // At 3 bits the coefficient is in the first hex digit of a byte.
+                const at3 = (byte: number) =>
+                    withCoefficientBytes(new Uint8Array(43).fill(byte), () =>
+                        share("", 2, 2, { bits: 3, padLength: 129 }),
+                    )
+                expect(thrownBy(() => at3(0x0f))).toMatchObject(onlyZeros)
+                // The highest bit of a hex digit is above a field of 3 bits.
+                expect(thrownBy(() => at3(0x8f))).toMatchObject(onlyZeros)
+                expect(at3(0x20)).toHaveLength(2)
+            })
 
-        it("is counted from one call to the next, as 2.x counts it", () => {
-            // 15 zero coefficients at the end of one call, and one at the start of the next.
-            expect(drawing([0x07, ...zeros(15)])).toHaveLength(2)
-            expect(thrownBy(() => drawing([0x00, 0x07]))).toMatchObject(onlyZeros)
-            // Until a coefficient is not zero, the next zero is refused too.
-            expect(thrownBy(() => drawing([0x00]))).toMatchObject(onlyZeros)
-            expect(drawing([0x07, 0x00])).toHaveLength(2)
-            expect(drawing([0x00, 0x07])).toHaveLength(2)
-        })
+            it("in the order they are drawn, when a field element has more than one", () => {
+                // 3 of 3 at 8 bits: two coefficients for each of 9 field elements.
+                const made = (bytes: number[]) =>
+                    withCoefficientBytes(Uint8Array.from(bytes), () => share("a".repeat(17), 3, 3, { padLength: 8 }))
+                // One, then 16 zeros in a row, then a one.
+                expect(thrownBy(() => made([1, 0, ...zeros(14), 0, 1]))).toMatchObject(onlyZeros)
+                // Zero, a one, 14 zeros, a one, a zero: no 16 in a row.
+                expect(made([0, 1, ...zeros(14), 1, 0])).toHaveLength(3)
+            })
 
-        it("is refused before any share is returned, and with the arguments checked first", () => {
-            const source = (bytes: Uint8Array): void => {
-                bytes.fill(0)
-            }
-            expect(withRandomSource(source, () => refusal("share", "xyz", 3, 2)).code).toBe("ERR_ARGUMENT")
-            expect(withRandomSource(source, () => refusal("share", "ab", 3, 2)).code).toBe("ERR_NO_RANDOM")
+            it("and starts again at any coefficient that is not zero", () => {
+                expect(drawing([...zeros(15), 0x80, ...zeros(15), 0x01, ...zeros(15), 0xff])).toHaveLength(2)
+                expect(drawing([...zeros(15), 0x02, ...zeros(15)])).toHaveLength(2)
+                // At 20 bits: five zeros, the highest bit alone, and two more zeros.
+                expect(drawing([0, 0, 0, 0, 0, 0x80000, 0, 0], 20)).toHaveLength(2)
+            })
+
+            it("and starts at nothing in every call: nothing is kept between calls", () => {
+                // 15 zero coefficients at the end of one call, and 15 more at the start of the next.
+                expect(drawing([0x07, ...zeros(15)])).toHaveLength(2)
+                expect(drawing([...zeros(15), 0x07])).toHaveLength(2)
+                expect(drawing([0x00])).toHaveLength(2)
+                // A call that was refused leaves nothing behind either.
+                expect(thrownBy(() => drawing(zeros(16)))).toMatchObject(onlyZeros)
+                expect(drawing(zeros(15))).toHaveLength(2)
+            })
         })
     })
 
@@ -639,6 +705,10 @@ describe("combine() and newShare()", () => {
         expect(refusal("newShare", 9, [five[0], five[1], five[2].slice(0, -2)])).toEqual(lengths)
         // The same share again with zeros in front: its id is known, and at 8 bits its length is still wrong.
         expect(refusal("combine", [five[0], five[1], five[2], `80100${five[0].slice(3)}`])).toEqual(lengths)
+        // And again without a zero that it had in front: shorter than the first.
+        expect(refusal("combine", ["8010abcd", "801abcd"])).toEqual(lengths)
+        expect(refusal("combine", ["8010abcd", "802beef1", "801abcd"])).toEqual(lengths)
+        expect(refusal("newShare", 3, ["8010abcd", "802beef1", "801abcd"])).toEqual(lengths)
     })
 
     it("where bits is not a multiple of 4, takes zeros in front of a share and nothing else", () => {
@@ -654,6 +724,9 @@ describe("combine() and newShare()", () => {
         expect(refusal("combine", [a, b, longer(a, "1")])).toEqual(
             mismatch("two shares have the same id and different data"),
         )
+        // At 3 bits. A repeated share counts toward the shortest length like any other.
+        expect(combine(["3100a", "320bc", "310a"])).toBe("d8")
+        expect(refusal("combine", ["3100a", "32abc", "310a"])).toEqual(mismatch("the shares have different lengths"))
     })
 
     it("counts a share once however often it is given, in either case", () => {
@@ -711,6 +784,15 @@ describe("combine() and newShare()", () => {
             expect(newShare("FF", good)).toBe(newShare(255, good))
             expect(newShare(255.5, good)).toBe(newShare(255, good))
             expect(newShare("10", good)).toBe(newShare(16, good))
+        })
+
+        it("for the id of a share it was given, returns that share written anew", () => {
+            // In lower case.
+            expect(newShare(1, ["801ABCD", "802beef"])).toBe("801abcd")
+            // With zeros in front up to a whole number of field elements: two of 10 bits, and six of 3.
+            expect(newShare(1, ["A001abc", "A002def"])).toBe("A00100abc")
+            expect(newShare(1, ["31000a", "3200b"])).toBe("310000a")
+            expect(newShare(2, ["31000a", "3200b"])).toBe("320000b")
         })
 
         it("refuses an id that is neither a number nor a string, before it looks at the shares", () => {

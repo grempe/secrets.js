@@ -1,16 +1,24 @@
 import * as fc from "fast-check"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, describe, expect, it } from "vitest"
 import { SecretsError } from "../../src/errors.ts"
-import { call, type FunctionName } from "../conformance/legacy.ts"
-import { withRandomBytes, withRandomSource } from "../conformance/random.ts"
-import { byteStream, type Published, REFERENCES, referenceCall, referenceShare } from "./legacy-reference.ts"
+import { call, type FunctionName, PROBE, withCoefficientBytes } from "../conformance/legacy.ts"
+import { withRandomSource } from "../conformance/random.ts"
+import {
+    byteStream,
+    type Published,
+    REFERENCES,
+    referenceCall,
+    referenceShare,
+    withReferenceSource,
+} from "./legacy-reference.ts"
 
 // The legacy entry point against the published 2.1.0 and 1.2.0, on inputs
 // that fast-check makes up (specification section 6.3):
 //
 // - where the published package returns a value, legacy returns the same;
 // - where it throws, legacy throws a SecretsError;
-// - given the same random bytes, share() returns the same shares.
+// - given the same random bytes for its coefficients as the published
+//   package draws under Node, share() returns the same shares.
 //
 // Each property runs at every field size, 3 to 20 bits, against each
 // version. DIFFERENTIAL_RUNS sets how many inputs each of those gets. The
@@ -94,8 +102,9 @@ function compare(published: Published, name: Exclude<FunctionName, "share">, arg
 
 /**
  * share() on the published package, with random bytes from `seed`, and on
- * legacy with the bytes the package drew: no more and no fewer. Returns the
- * shares, if there were any.
+ * legacy with the bytes the package drew for its coefficients: no more and
+ * no fewer, after the 16 bytes with which legacy tests its source. Returns
+ * the shares, if there were any.
  */
 function compareShare(published: Published, args: readonly unknown[], seed: number): string[] | undefined {
     const [secret, numShares, threshold, options] = args
@@ -107,7 +116,7 @@ function compareShare(published: Published, args: readonly unknown[], seed: numb
     })
     const random = reference?.random
     const found = outcomeOf(() =>
-        random === undefined ? call("share", args) : withRandomBytes(random, () => call("share", args)),
+        random === undefined ? call("share", args) : withCoefficientBytes(random, () => call("share", args)),
     )
     agree("share", expected, found)
     return reference?.shares
@@ -625,15 +634,17 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
         )
     })
 
-    // 2.x since 2.0.1 refuses a random source once it has given 128 zero bits
-    // in a row, as whole coefficients, and counts them from one call to the
-    // next. Legacy does the same. init() gives the published package a clean
-    // count, and legacy gets one from a coefficient that is not zero.
+    // 2.x refuses a random source of zeros in two places. init() draws from
+    // the source to test it, and refuses one that gives only zeros. And
+    // since 2.0.1 share() counts the zero bits its coefficients hold in a
+    // row, and refuses the source at 128. Legacy has no init(): each call of
+    // share() makes the first test itself, on 16 bytes of its own, and
+    // counts as 2.x does from nothing. So a call of legacy is compared with
+    // a call of the published package that follows an init().
     describe("when the random source gives zeros", () => {
-        const fresh = (): void => {
-            published.init(8)
-            withRandomBytes(Uint8Array.of(0xff), () => call("share", ["", 2, 2, { padLength: 1 }]))
-        }
+        // What a test leaves in the published package must not reach the next.
+        afterEach(() => published.init(8))
+
         /** A source that gives these bytes, and zeros after them. */
         const from = (bytes: readonly number[]) => {
             let at = 0
@@ -641,21 +652,36 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
                 for (let i = 0; i < target.length; i++) target[i] = bytes[at++] ?? 0
             }
         }
-        const zeros = (count: number): number[] => Array.from({ length: count }, () => 0)
+        const zeros = (count: number, value = 0): number[] => Array.from({ length: count }, () => value)
 
         /**
-         * share() with 2 of 3, on both, from the same bytes. At 8 bits it
-         * draws one byte for each 8 bits of padLength. Says what both did.
+         * share() with 2 of 3, on the published package after an init(), and
+         * on legacy, with the same bytes for the coefficients. At 8 bits
+         * there is one byte for each 8 bits of padLength. Says what both did.
          */
         function both(bytes: readonly number[], padLength: number, bits = 8): "shares" | "refused" {
             const options = { bits, padLength }
-            const expected = outcomeOf(() => referenceShare(published, "c0ffee", 3, 2, options, from(bytes)).shares)
-            const found = outcomeOf(() => withRandomSource(from(bytes), () => call("share", ["c0ffee", 3, 2, options])))
-            if ("returned" in expected) {
+            published.init(bits)
+            let reference: { shares: string[]; random: Uint8Array } | undefined
+            const expected = outcomeOf(() => {
+                reference = referenceShare(published, "c0ffee", 3, 2, options, from(bytes))
+                return reference.shares
+            })
+            const drawn = reference?.random
+            if (drawn !== undefined) {
+                // The same shares, from 16 bytes more than the package drew.
+                const found = outcomeOf(() =>
+                    withCoefficientBytes(drawn, () => call("share", ["c0ffee", 3, 2, options])),
+                )
                 agree("share", expected, found)
                 return "shares"
             }
-            expect(String(expected.threw)).toBe("Error: Random number generator returned invalid data.")
+            expect(String("threw" in expected && expected.threw)).toBe(
+                "Error: Random number generator returned invalid data.",
+            )
+            // Legacy is given a test of its source that passes, and then the same bytes.
+            const source = from([...PROBE, ...bytes])
+            const found = outcomeOf(() => withRandomSource(source, () => call("share", ["c0ffee", 3, 2, options])))
             if ("returned" in found)
                 throw new Error("the reference refuses its random source, and legacy returns shares")
             expect(found.threw).toBeInstanceOf(SecretsError)
@@ -664,84 +690,61 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
             return "refused"
         }
 
-        it("refuses a source that gives only zeros", () => {
-            fresh()
+        it("refuses a source that fills nothing before it makes a share: in init(), and in the first share()", () => {
+            const fillsNothing = (): void => {}
+            for (const bits of ALL_BITS) {
+                const refused = outcomeOf(() => withReferenceSource(fillsNothing, () => published.init(bits)))
+                expect(String("threw" in refused && refused.threw), `${bits} bits`).toMatch(/Output is always zero/)
+                for (const padLength of [1, 8, 128]) {
+                    const asked: number[] = []
+                    const found = outcomeOf(() =>
+                        withRandomSource(
+                            (bytes) => {
+                                asked.push(bytes.length)
+                            },
+                            () => call("share", ["c0ffee", 3, 2, { bits, padLength }]),
+                        ),
+                    )
+                    expect("threw" in found && found.threw, `${bits} bits`).toBeInstanceOf(SecretsError)
+                    expect("threw" in found && found.threw).toMatchObject({ code: "ERR_NO_RANDOM" })
+                    expect(asked).toEqual([16])
+                    counted("share, random source refused by both")
+                }
+            }
+        })
+
+        it("refuses coefficients that are only zeros", () => {
             expect(both([], 128)).toBe("refused")
             expect(both([], 1024)).toBe("refused")
-            fresh()
         })
 
         it("takes 127 zero bits and then a one, and refuses 128 zero bits", () => {
-            fresh()
             expect(both([...zeros(15), 0x01], 128)).toBe("shares")
             expect(both([...zeros(15), 0x80], 128)).toBe("shares")
             expect(both(zeros(16), 128)).toBe("refused")
-            fresh()
+            // Fewer than 128 bits of coefficients in the whole call are never refused.
+            expect(both(zeros(15), 120)).toBe("shares")
+            expect(both([], 8)).toBe("shares")
         })
 
         it("refuses zeros that start part way through, once there are 128 bits of them", () => {
-            fresh()
             // 32 coefficients: 5 that are not zero and 27 that are.
             expect(both([1, 2, 3, 4, 5], 256)).toBe("refused")
-            fresh()
             // 17 and then 15 zeros, which are 120 bits: not yet.
             expect(both([...Array.from({ length: 17 }, (_, i) => i + 1)], 256)).toBe("shares")
-            fresh()
             // Runs of 15 zeros with something else between them.
             expect(both([...zeros(15), 9, ...zeros(15), 9], 256)).toBe("shares")
-            fresh()
-        })
-
-        it("counts from one call to the next, until a coefficient is not zero", () => {
-            fresh()
-            // The first call ends with 12 zero coefficients, and the second starts with 4 more.
-            expect(both([...Array.from({ length: 20 }, () => 0xa5)], 256)).toBe("shares")
-            expect(both([...zeros(3), 7, ...Array.from({ length: 12 }, () => 0x5a)], 128)).toBe("shares")
-            expect(both([...Array.from({ length: 20 }, () => 0xa5)], 256)).toBe("shares")
-            expect(both([...zeros(4), 7, ...Array.from({ length: 11 }, () => 0x5a)], 128)).toBe("refused")
-            // Once refused, the next zero is refused too.
-            expect(both([0, ...Array.from({ length: 15 }, () => 0x5a)], 128)).toBe("refused")
-            expect(both([...Array.from({ length: 16 }, () => 0x5a)], 128)).toBe("shares")
-            expect(both([0, ...Array.from({ length: 15 }, () => 0x5a)], 128)).toBe("shares")
-            fresh()
         })
 
         it("judges the coefficient, not the bytes: bits of a byte that are not used do not count", () => {
-            fresh()
             // At 3 bits the coefficient is in the first hex digit of each byte: 43 of them.
-            expect(
-                both(
-                    Array.from({ length: 43 }, () => 0x0f),
-                    129,
-                    3,
-                ),
-            ).toBe("refused")
-            fresh()
-            expect(
-                both(
-                    Array.from({ length: 43 }, () => 0x10),
-                    129,
-                    3,
-                ),
-            ).toBe("shares")
+            expect(both(zeros(43, 0x0f), 129, 3)).toBe("refused")
+            expect(both(zeros(43, 0x8f), 129, 3)).toBe("refused")
+            expect(both(zeros(43, 0x10), 129, 3)).toBe("shares")
             // At 12 bits, in the first three hex digits of two bytes: 11 of them.
-            fresh()
-            expect(
-                both(
-                    Array.from({ length: 22 }, () => 0x0f).map((byte, i) => (i % 2 === 0 ? 0 : byte)),
-                    132,
-                    12,
-                ),
-            ).toBe("refused")
-            fresh()
-            expect(
-                both(
-                    Array.from({ length: 22 }, (_, i) => (i % 2 === 0 ? 0 : 0x10)),
-                    132,
-                    12,
-                ),
-            ).toBe("shares")
-            fresh()
+            const pairs = (second: number) => Array.from({ length: 22 }, (_, i) => (i % 2 === 0 ? 0 : second))
+            expect(both(pairs(0x0f), 132, 12)).toBe("refused")
+            expect(both(pairs(0x10), 132, 12)).toBe("shares")
         })
 
         it("counts whole coefficients at every field size", () => {
@@ -749,34 +752,66 @@ describe.each(REFERENCES)("legacy against the published $version", ({ published 
                 // One coefficient more than fit in 127 bits, each of them zero: refused at the last.
                 const coefficients = Math.ceil(128 / bits)
                 const bytesEach = Math.ceil(bits / 8)
-                const options = { bits, padLength: bits * coefficients }
-                const run = (last: number): Outcome[] => {
-                    const bytes = [
-                        ...zeros(bytesEach * (coefficients - 1)),
-                        ...Array.from({ length: bytesEach }, () => last),
-                    ]
-                    published.init(bits)
-                    withRandomBytes(new Uint8Array(bytesEach).fill(0xff), () =>
-                        call("share", ["", 2, 2, { bits, padLength: 1 }]),
-                    )
-                    return [
-                        outcomeOf(() => referenceShare(published, "", 2, 2, options, from(bytes)).shares),
-                        outcomeOf(() => withRandomSource(from(bytes), () => call("share", ["", 2, 2, options]))),
-                    ]
-                }
-                const [refusedByReference, refusedByLegacy] = run(0) as [Outcome, Outcome]
-                expect("threw" in refusedByReference && "threw" in refusedByLegacy, `${bits} bits, only zeros`).toBe(
-                    true,
+                const before = zeros(bytesEach * (coefficients - 1))
+                expect(both([...before, ...zeros(bytesEach)], bits * coefficients, bits), `${bits} bits`).toBe(
+                    "refused",
                 )
-                const [expected, found] = run(0xff) as [Outcome, Outcome]
-                expect("returned" in expected, `${bits} bits, a last coefficient that is not zero`).toBe(true)
-                agree("share", expected, found)
+                expect(both([...before, ...zeros(bytesEach, 0xff)], bits * coefficients, bits), `${bits} bits`).toBe(
+                    "shares",
+                )
             }
-            fresh()
+        })
+    })
+
+    describe("on lists that are easy to get wrong", () => {
+        it("counts the length of a share that is given again", () => {
+            // The second share of id 1 is the first without a zero in front.
+            expect(compare(published, "combine", [["8010abcd", "801abcd"]])).toBeUndefined()
+            expect(compare(published, "combine", [["8010abcd", "802beef1", "801abcd"]])).toBeUndefined()
+            expect(compare(published, "combine", [["3100a", "320bc", "310a"]])).toBe("d8")
+            expect(compare(published, "combine", [["3100a", "32abc", "310a"]])).toBeUndefined()
+            expect(compare(published, "newShare", [3, ["3100a", "320bc", "310a"]])).toBeTypeOf("string")
         })
     })
 
     describe("where legacy differs from it on purpose", () => {
+        it("zeros that build up over several calls are refused by the published package, and not by legacy", () => {
+            // 2.x counts the zero bits of its coefficients from one call of
+            // share() to the next, until init() or a coefficient that is not
+            // zero. Legacy keeps nothing between calls: each call tests its
+            // source, and counts from nothing.
+            const options = { bits: 8, padLength: 128 }
+            const endsInZeros = Uint8Array.from({ length: 16 }, (_, i) => (i < 4 ? 0xa5 : 0))
+            const startsWithZeros = Uint8Array.from({ length: 16 }, (_, i) => (i < 4 ? 0 : 0x5a))
+            const fill = (bytes: Uint8Array) => (target: Uint8Array) => target.set(bytes.subarray(0, target.length))
+            const reference = (bytes: Uint8Array): Outcome => {
+                let at = 0
+                const source = (target: Uint8Array): void => {
+                    fill(bytes.subarray(at))(target)
+                    at += target.length
+                }
+                return outcomeOf(() => referenceShare(published, "c0ffee", 3, 2, options, source).shares)
+            }
+            const legacy = (bytes: Uint8Array): unknown =>
+                withCoefficientBytes(bytes, () => call("share", ["c0ffee", 3, 2, options]))
+            try {
+                published.init(8)
+                const first = reference(endsInZeros)
+                // 96 zero bits at the end of one call and 32 at the start of the next.
+                const second = reference(startsWithZeros)
+                expect("returned" in first && first.returned).toEqual(legacy(endsInZeros))
+                expect(String("threw" in second && second.threw)).toBe(
+                    "Error: Random number generator returned invalid data.",
+                )
+                // What legacy returns is what the package returns for those bytes after an init().
+                published.init(8)
+                const afterInit = reference(startsWithZeros)
+                expect("returned" in afterInit && afterInit.returned).toEqual(legacy(startsWithZeros))
+            } finally {
+                published.init(8)
+            }
+        })
+
         it("a String object is a share for both", () => {
             const objects = ["8011c0ffee", "8022c0ffee"].map((made) => new String(made))
             expect(compare(published, "combine", [objects])).toBe(call("combine", [["8011c0ffee", "8022c0ffee"]]))

@@ -84,9 +84,29 @@ function same(list: string, name: string, found: unknown, expected: unknown): vo
     if (f !== e) fail(list, name, `expected ${e} and found ${f}`)
 }
 
+/**
+ * The 16 bytes that share() draws first, to test its random source. It uses
+ * them for nothing else, so any 16 that are not all zero do. 2.x makes this
+ * test in init(), so the bytes recorded for a call of its share() are the
+ * coefficient bytes alone.
+ */
+export const PROBE: Uint8Array = Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)
+
+/**
+ * Runs `fn`, one call of share(), with a random source that passes its test
+ * and then hands out exactly `bytes` for the coefficients: the bytes that
+ * 2.x would draw for the same call.
+ */
+export function withCoefficientBytes<T>(bytes: Uint8Array, fn: () => T, probe: Uint8Array = PROBE): T {
+    const all = new Uint8Array(probe.length + bytes.length)
+    all.set(probe)
+    all.set(bytes, probe.length)
+    return withRandomBytes(all, fn)
+}
+
 export function checkShare(vectors: LegacyVectors = VECTORS): number {
     for (const { name, secret, numShares, threshold, options, random, shares } of vectors.share) {
-        const made = withRandomBytes(bytesFromHex(random), () => share(secret, numShares, threshold, options))
+        const made = withCoefficientBytes(bytesFromHex(random), () => share(secret, numShares, threshold, options))
         same("share", name, made, shares)
     }
     return vectors.share.length
