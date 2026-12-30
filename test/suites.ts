@@ -27,3 +27,11 @@ export const propertyTests: string[] = ["test/properties.test.ts"]
  * mutation tests leave it out too.
  */
 export const documentTests: string[] = ["test/node/readme.test.ts"]
+
+/**
+ * The rule on the text of the no-branch code. It reads the source files,
+ * and the mutation tests put their own copy in that place, full of the
+ * conditional expressions the rule forbids. It runs none of the library's
+ * code, so it could kill no mutant. The mutation tests leave it out.
+ */
+export const sourceTextTests: string[] = ["test/node/no-branch.test.ts"]

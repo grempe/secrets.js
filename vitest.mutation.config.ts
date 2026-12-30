@@ -16,15 +16,24 @@
 //
 // The test of the documentation runs its samples as programs of their own,
 // where no mutant is switched on (test/suites.ts).
+//
+// The rule on the text of the no-branch code reads the source files, which
+// are here the copy that the mutation tests have rewritten (test/suites.ts).
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config"
-import { differentialTests, documentTests, propertyTests } from "./test/suites.ts"
+import { differentialTests, documentTests, propertyTests, sourceTextTests } from "./test/suites.ts"
 import onNode from "./vitest.config.ts"
 
 export default mergeConfig(
     onNode,
     defineConfig({
         test: {
-            exclude: [...configDefaults.exclude, ...differentialTests, ...documentTests, ...propertyTests],
+            exclude: [
+                ...configDefaults.exclude,
+                ...differentialTests,
+                ...documentTests,
+                ...propertyTests,
+                ...sourceTextTests,
+            ],
             setupFiles: ["test/mutation.setup.ts"],
         },
     }),
