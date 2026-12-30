@@ -1,6 +1,6 @@
 // The suite the mutation tests run (stryker.config.json): the one on Node,
-// without the differential tests and the property tests, and with
-// fast-check making up the same input in every run.
+// without the differential tests, the property tests and the test of the
+// documentation, and with fast-check making up the same input in every run.
 //
 // Whether a mutant is killed must not depend on what was made up, so every
 // mutant has to be killed by the tests that always do the same thing. The
@@ -13,15 +13,18 @@
 // The differential tests are also many times slower on the instrumented
 // code, and Stryker sets its time limit for a mutant from how long the
 // whole suite takes.
+//
+// The test of the documentation runs its samples as programs of their own,
+// where no mutant is switched on (test/suites.ts).
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config"
-import { differentialTests, propertyTests } from "./test/suites.ts"
+import { differentialTests, documentTests, propertyTests } from "./test/suites.ts"
 import onNode from "./vitest.config.ts"
 
 export default mergeConfig(
     onNode,
     defineConfig({
         test: {
-            exclude: [...configDefaults.exclude, ...differentialTests, ...propertyTests],
+            exclude: [...configDefaults.exclude, ...differentialTests, ...documentTests, ...propertyTests],
             setupFiles: ["test/mutation.setup.ts"],
         },
     }),

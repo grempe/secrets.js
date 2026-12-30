@@ -19,3 +19,11 @@ export const differentialTests: string[] = ["test/node/legacy-differential.test.
  * test that does the same thing every time.
  */
 export const propertyTests: string[] = ["test/properties.test.ts"]
+
+/**
+ * The test of the documentation. It runs each sample as a program of its
+ * own, where no mutant is switched on, so it can kill none; and it would
+ * run again for every mutant of the code that runs when a module loads. The
+ * mutation tests leave it out too.
+ */
+export const documentTests: string[] = ["test/node/readme.test.ts"]
